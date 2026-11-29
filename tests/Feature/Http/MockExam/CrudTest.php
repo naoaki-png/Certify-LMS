@@ -104,6 +104,73 @@ class CrudTest extends TestCase
         $this->assertSame($originalCertId, $mockExam->certification_id);
     }
 
+    public function test_store_rejects_passing_score_out_of_range(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $cert = Certification::factory()->published()->create();
+
+        foreach ([0, 101] as $score) {
+            $this->actingAs($admin)
+                ->post(route('admin.mock-exams.store'), [
+                    'certification_id' => $cert->id,
+                    'title' => '第 1 回',
+                    'order' => 0,
+                    'passing_score' => $score,
+                ])
+                ->assertSessionHasErrors(['passing_score' => '合格点は 1〜100% で入力してください。']);
+        }
+
+        $this->assertDatabaseCount('mock_exams', 0);
+    }
+
+    public function test_update_rejects_passing_score_out_of_range(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $mockExam = MockExam::factory()->create(['passing_score' => 60]);
+
+        foreach ([0, 101] as $score) {
+            $this->actingAs($admin)
+                ->put(route('admin.mock-exams.update', $mockExam), [
+                    'title' => '改題後',
+                    'order' => 0,
+                    'passing_score' => $score,
+                ])
+                ->assertSessionHasErrors(['passing_score' => '合格点は 1〜100% で入力してください。']);
+        }
+
+        $this->assertSame(60, $mockExam->fresh()->passing_score);
+    }
+
+    public function test_passing_score_100_is_accepted_on_store_and_update(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $cert = Certification::factory()->published()->create();
+
+        $this->actingAs($admin)
+            ->post(route('admin.mock-exams.store'), [
+                'certification_id' => $cert->id,
+                'title' => '第 1 回',
+                'order' => 0,
+                'passing_score' => 100,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $mockExam = MockExam::firstOrFail();
+        $this->assertSame(100, $mockExam->passing_score);
+
+        $mockExam->update(['passing_score' => 60]);
+
+        $this->actingAs($admin)
+            ->put(route('admin.mock-exams.update', $mockExam), [
+                'title' => '第 1 回',
+                'order' => 0,
+                'passing_score' => 100,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(100, $mockExam->fresh()->passing_score);
+    }
+
     public function test_destroy_rejects_published_mock_exam(): void
     {
         $admin = User::factory()->admin()->create();

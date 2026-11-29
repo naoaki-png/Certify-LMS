@@ -40,7 +40,18 @@ class StoreRequest extends FormRequest
             'title' => ['required', 'string', 'max:100'],
             'description' => ['nullable', 'string', 'max:2000'],
             'order' => ['required', 'integer', 'min:0', 'max:65535'],
-            'passing_score' => ['required', 'integer', 'min:1'],
+            'passing_score' => ['required', 'integer', 'min:1', 'max:100'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'passing_score.min' => '合格点は 1〜100% で入力してください。',
+            'passing_score.max' => '合格点は 1〜100% で入力してください。',
         ];
     }
 
