@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Http\Learning;
 
+use App\Enums\CertificationStatus;
 use App\Enums\ContentStatus;
 use App\Enums\EnrollmentStatus;
 use App\Models\Certification;
@@ -189,6 +190,40 @@ class BrowseControllerTest extends TestCase
 
         $this->actingAs($student)
             ->get(route('learning.sections.show', $section))
+            ->assertNotFound();
+    }
+
+    public function test_show_detail_pages_404_when_certification_draft(): void
+    {
+        [$student, , $section] = $this->buildSectionFor(EnrollmentStatus::Learning);
+        $section->chapter->part->certification->update(['status' => CertificationStatus::Draft->value]);
+
+        $this->actingAs($student);
+
+        $this->get(route('learning.parts.show', $section->chapter->part))->assertNotFound();
+        $this->get(route('learning.chapters.show', $section->chapter))->assertNotFound();
+        $this->get(route('learning.sections.show', $section))->assertNotFound();
+    }
+
+    public function test_show_detail_pages_404_when_certification_archived_even_if_passed(): void
+    {
+        [$student, , $section] = $this->buildSectionFor(EnrollmentStatus::Passed);
+        $section->chapter->part->certification->update(['status' => CertificationStatus::Archived->value]);
+
+        $this->actingAs($student);
+
+        $this->get(route('learning.parts.show', $section->chapter->part))->assertNotFound();
+        $this->get(route('learning.chapters.show', $section->chapter))->assertNotFound();
+        $this->get(route('learning.sections.show', $section))->assertNotFound();
+    }
+
+    public function test_show_part_404_not_403_for_non_enrolled_student_when_certification_archived(): void
+    {
+        [, $part] = $this->buildArchivedCertificationPart();
+        $other = User::factory()->student()->inProgress()->create();
+
+        $this->actingAs($other)
+            ->get(route('learning.parts.show', $part))
             ->assertNotFound();
     }
 
