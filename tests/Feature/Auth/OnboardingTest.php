@@ -270,6 +270,26 @@ class OnboardingTest extends TestCase
         ]);
     }
 
+    public function test_user_can_log_in_again_after_onboarding(): void
+    {
+        $invitation = $this->freshInvitation();
+        $this->post($this->postUrl($invitation), [
+            'name' => '受講太郎',
+            'password' => 'secret-pass',
+            'password_confirmation' => 'secret-pass',
+        ]);
+        auth()->logout();
+        $this->assertGuest();
+
+        $response = $this->post('/login', [
+            'email' => $invitation->user->email,
+            'password' => 'secret-pass',
+        ]);
+
+        $response->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($invitation->user);
+    }
+
     public function test_store_does_not_create_new_user_row(): void
     {
         $invitation = $this->freshInvitation();
