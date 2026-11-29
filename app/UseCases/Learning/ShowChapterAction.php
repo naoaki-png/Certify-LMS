@@ -9,6 +9,7 @@ use App\Enums\ContentStatus;
 use App\Models\Chapter;
 use App\Models\SectionProgress;
 use App\Models\User;
+use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -16,6 +17,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  *
  * cascade visibility (Chapter / 親 Part のいずれかが Draft / SoftDelete、または資格が公開中でない) で 404、
  * 公開済 Section 一覧と受講生の読了済 Section ID 配列を併せて返す (Section 行の読了バッジ用)。
+ * 受講中 / 合格の受講登録が無い受講生は 403 (非公開の 404 を優先)。
  */
 final class ShowChapterAction
 {
@@ -32,6 +34,8 @@ final class ShowChapterAction
             || $chapter->part->certification?->status !== CertificationStatus::Published) {
             throw new NotFoundHttpException;
         }
+
+        Gate::forUser($student)->authorize('learning.chapter.view', $chapter);
 
         $sections = $chapter->sections()
             ->where('status', ContentStatus::Published->value)

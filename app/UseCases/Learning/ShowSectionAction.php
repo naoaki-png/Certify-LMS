@@ -11,6 +11,7 @@ use App\Models\SectionProgress;
 use App\Models\User;
 use App\Services\MarkdownRenderingService;
 use App\Services\SectionQuestionScoreService;
+use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -18,6 +19,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  *
  * cascade visibility (Section / Chapter / Part のいずれかが Draft or SoftDelete 済、または資格が公開中でない) を 404 で弾き、
  * Markdown 本文を MarkdownRenderingService::toHtml で HTML 化し、読了状態と前後 Section を併せて返す。
+ * 受講中 / 合格の受講登録が無い受講生は 403 (非公開の 404 を優先)。
  */
 final class ShowSectionAction
 {
@@ -41,6 +43,8 @@ final class ShowSectionAction
             || $part->certification?->status !== CertificationStatus::Published) {
             throw new NotFoundHttpException;
         }
+
+        Gate::forUser($student)->authorize('learning.section.view', $section);
 
         $siblingSections = $chapter->sections()
             ->where('status', ContentStatus::Published->value)
