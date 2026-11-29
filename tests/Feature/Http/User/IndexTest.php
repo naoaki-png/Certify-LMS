@@ -116,6 +116,37 @@ class IndexTest extends TestCase
         $response->assertDontSee('active@example.test');
     }
 
+    public function test_total_excludes_withdrawn_users_of_every_role_by_default(): void
+    {
+        $admin = User::factory()->admin()->create();
+        User::factory()->student()->create();
+
+        foreach (['student', 'coach', 'admin'] as $role) {
+            $gone = User::factory()->{$role}()->create();
+            app(UserWithdrawalService::class)->withdraw($gone);
+        }
+
+        $response = $this->actingAs($admin)->get(route('admin.users.index'));
+
+        $response->assertOk();
+        $this->assertSame(2, $response->viewData('users')->total()); // admin + 在籍の受講生
+    }
+
+    public function test_keyword_search_excludes_withdrawn_by_default(): void
+    {
+        $admin = User::factory()->admin()->create();
+        User::factory()->student()->create(['name' => '山田太郎']);
+        $gone = User::factory()->student()->create(['name' => '山田次郎']);
+        app(UserWithdrawalService::class)->withdraw($gone);
+
+        $response = $this->actingAs($admin)->get(route('admin.users.index', ['keyword' => '山田']));
+
+        $response->assertOk();
+        $response->assertSee('山田太郎');
+        $response->assertDontSee('山田次郎');
+        $this->assertSame(1, $response->viewData('users')->total());
+    }
+
     public function test_paginates_20_per_page(): void
     {
         $admin = User::factory()->admin()->create();
