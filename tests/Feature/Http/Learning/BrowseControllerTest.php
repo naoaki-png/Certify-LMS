@@ -91,7 +91,9 @@ class BrowseControllerTest extends TestCase
     public function test_show_part_forbidden_for_non_enrolled_student(): void
     {
         $student = User::factory()->student()->inProgress()->create();
-        $part = Part::factory()->create(['status' => ContentStatus::Published->value]);
+        $part = Part::factory()
+            ->for(Certification::factory()->published())
+            ->create(['status' => ContentStatus::Published->value]);
 
         $response = $this->actingAs($student)->get(route('learning.parts.show', $part));
 
@@ -225,6 +227,42 @@ class BrowseControllerTest extends TestCase
         $this->actingAs($other)
             ->get(route('learning.parts.show', $part))
             ->assertNotFound();
+    }
+
+    public function test_show_detail_pages_403_for_non_enrolled_student(): void
+    {
+        [, , $section] = $this->buildSectionFor(EnrollmentStatus::Learning);
+        $other = User::factory()->student()->inProgress()->create();
+
+        $this->actingAs($other);
+
+        $this->get(route('learning.parts.show', $section->chapter->part))->assertForbidden();
+        $this->get(route('learning.chapters.show', $section->chapter))->assertForbidden();
+        $this->get(route('learning.sections.show', $section))->assertForbidden();
+    }
+
+    public function test_show_detail_pages_403_for_failed_enrollment(): void
+    {
+        [$student, , $section] = $this->buildSectionFor(EnrollmentStatus::Failed);
+
+        $this->actingAs($student);
+
+        $this->get(route('learning.parts.show', $section->chapter->part))->assertForbidden();
+        $this->get(route('learning.chapters.show', $section->chapter))->assertForbidden();
+        $this->get(route('learning.sections.show', $section))->assertForbidden();
+    }
+
+    public function test_show_detail_pages_succeed_for_learning_and_passed_enrollment(): void
+    {
+        foreach ([EnrollmentStatus::Learning, EnrollmentStatus::Passed] as $status) {
+            [$student, , $section] = $this->buildSectionFor($status);
+
+            $this->actingAs($student);
+
+            $this->get(route('learning.parts.show', $section->chapter->part))->assertOk();
+            $this->get(route('learning.chapters.show', $section->chapter))->assertOk();
+            $this->get(route('learning.sections.show', $section))->assertOk();
+        }
     }
 
     /**
