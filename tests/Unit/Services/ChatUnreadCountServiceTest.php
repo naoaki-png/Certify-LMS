@@ -147,4 +147,29 @@ class ChatUnreadCountServiceTest extends TestCase
 
         $this->assertSame([], $counts);
     }
+
+    public function test_room_with_only_own_messages_is_not_counted_as_unread(): void
+    {
+        // Arrange: 自分の最終既読より後に残っているのが、自分の発言だけのルーム
+        $student = User::factory()->student()->inProgress()->create();
+        $enrollment = Enrollment::factory()->for($student)->create();
+        $room = ChatRoom::factory()->for($enrollment)->create();
+        ChatMember::factory()->create([
+            'chat_room_id' => $room->id,
+            'user_id' => $student->id,
+            'last_read_at' => now()->subHour(),
+        ]);
+        ChatMessage::factory()->create([
+            'chat_room_id' => $room->id,
+            'sender_user_id' => $student->id,
+            'created_at' => now()->subMinutes(5),
+        ]);
+
+        $service = app(ChatUnreadCountService::class);
+
+        // Assert: ルーム単位 / ルーム一覧 / サイドバーのすべてで 0
+        $this->assertSame(0, $service->messageCountInRoom($room, $student));
+        $this->assertSame(0, $service->messageCountsByRoomForUser(collect([$room]), $student)[$room->id]);
+        $this->assertSame(0, $service->roomCountForUser($student));
+    }
 }
