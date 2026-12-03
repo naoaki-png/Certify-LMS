@@ -11,6 +11,7 @@ use App\Models\CoachAvailability;
 use App\Models\Enrollment;
 use App\Models\Meeting;
 use App\Models\User;
+use App\Services\MeetingQuotaService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -315,5 +316,25 @@ class MeetingControllerTest extends TestCase
             'type' => MeetingQuotaTransactionType::Refunded->value,
             'amount' => 1,
         ]);
+    }
+
+    public function test_cancel_by_coach_refunds_quota_to_student(): void
+    {
+        // Arrange: コーチがキャンセルしても、返却先は面談の受講生になる
+        $student = User::factory()->student()->inProgress()->create(['max_meetings' => 5]);
+        $coach = User::factory()->coach()->create();
+        $meeting = Meeting::factory()->reserved()->forCoach($coach)->forStudent($student)->create([
+            'scheduled_at' => now()->addDays(3)->startOfHour(),
+        ]);
+        $before = app(MeetingQuotaService::class)->remaining($student);
+
+        // Act
+        $response = $this->actingAs($coach)->post(route('meetings.cancel', $meeting));
+
+        // Assert: 受講生の残数が +1 になり、コーチには返却記録が作られない
+        $response->assertRedirect();
+        $this->assertSame(MeetingStatus::Canceled, $meeting->fresh()->status);
+        $this->assertSame($before + 1, app(MeetingQuotaService::class)->remaining($student));
+        $this->assertDatabaseMissing('meeting_quota_transactions', ['user_id' => $coach->id]);
     }
 }
