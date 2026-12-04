@@ -6,11 +6,13 @@ namespace Tests\Feature\Http\Enrollment;
 
 use App\Enums\EnrollmentStatus;
 use App\Models\Certification;
+use App\Models\CertificationCoachAssignment;
 use App\Models\Enrollment;
 use App\Models\MockExam;
 use App\Models\MockExamSession;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
@@ -34,6 +36,104 @@ class EnrollmentControllerTest extends TestCase
         $response->assertViewHas('enrollments', function ($enrollments) use ($ownEnrollment, $otherEnrollment) {
             return $enrollments->pluck('id')->contains($ownEnrollment->id)
                 && ! $enrollments->pluck('id')->contains($otherEnrollment->id);
+        });
+    }
+
+    public function test_index_for_coach_lists_only_assigned_certification_enrollments(): void
+    {
+        [$coach, $assignedCert, $otherCert] = $this->coachWithAssignedAndOtherCertification();
+        $assigned = Enrollment::factory()->for($assignedCert)->learning()->create();
+        $other = Enrollment::factory()->for($otherCert)->learning()->create();
+
+        $response = $this->actingAs($coach)->get(route('enrollments.index'));
+
+        $response->assertOk();
+        $response->assertViewHas('enrollments', function ($enrollments) use ($assigned, $other) {
+            return $enrollments->pluck('id')->contains($assigned->id)
+                && ! $enrollments->pluck('id')->contains($other->id)
+                && $enrollments->total() === 1;
+        });
+    }
+
+    public function test_index_for_coach_with_keyword_still_excludes_unassigned_certification(): void
+    {
+        [$coach, $assignedCert, $otherCert] = $this->coachWithAssignedAndOtherCertification();
+        $student = User::factory()->student()->inProgress()->create(['name' => '検索対象 太郎']);
+        $assigned = Enrollment::factory()->for($student)->for($assignedCert)->learning()->create();
+        $other = Enrollment::factory()->for($student)->for($otherCert)->learning()->create();
+
+        $response = $this->actingAs($coach)->get(route('enrollments.index', ['keyword' => '検索対象']));
+
+        $response->assertOk();
+        $response->assertViewHas('enrollments', function ($enrollments) use ($assigned, $other) {
+            return $enrollments->pluck('id')->contains($assigned->id)
+                && ! $enrollments->pluck('id')->contains($other->id)
+                && $enrollments->total() === 1;
+        });
+    }
+
+    public function test_index_for_coach_total_and_pages_count_only_assigned_enrollments(): void
+    {
+        [$coach, $assignedCert, $otherCert] = $this->coachWithAssignedAndOtherCertification();
+        Enrollment::factory()->count(21)->for($assignedCert)->learning()->create();
+        Enrollment::factory()->count(5)->for($otherCert)->learning()->create();
+
+        $response = $this->actingAs($coach)->get(route('enrollments.index', ['page' => 2]));
+
+        $response->assertOk();
+        $response->assertViewHas('enrollments', function ($enrollments) {
+            return $enrollments->total() === 21
+                && $enrollments->lastPage() === 2
+                && $enrollments->count() === 1;
+        });
+    }
+
+    public function test_index_for_coach_excludes_unassigned_history_certification(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $coach = User::factory()->coach()->inProgress()->create();
+        $cert = Certification::factory()->published()->create();
+        CertificationCoachAssignment::create([
+            'id' => (string) Str::ulid(),
+            'certification_id' => $cert->id,
+            'user_id' => $coach->id,
+            'assigned_by_user_id' => $admin->id,
+            'assigned_at' => now()->subDay(),
+            'unassigned_at' => now(),
+        ]);
+        $enrollment = Enrollment::factory()->for($cert)->learning()->create();
+
+        $response = $this->actingAs($coach)->get(route('enrollments.index'));
+
+        $response->assertOk();
+        $response->assertViewHas('enrollments', function ($enrollments) use ($enrollment) {
+            return ! $enrollments->pluck('id')->contains($enrollment->id);
+        });
+    }
+
+    public function test_index_for_coach_without_assignment_is_empty(): void
+    {
+        $coach = User::factory()->coach()->inProgress()->create();
+        Enrollment::factory()->count(2)->learning()->create();
+
+        $response = $this->actingAs($coach)->get(route('enrollments.index'));
+
+        $response->assertOk();
+        $response->assertViewHas('enrollments', fn ($enrollments) => $enrollments->total() === 0);
+    }
+
+    public function test_index_for_admin_lists_all_certification_enrollments(): void
+    {
+        $admin = User::factory()->admin()->inProgress()->create();
+        $first = Enrollment::factory()->learning()->create();
+        $second = Enrollment::factory()->learning()->create();
+
+        $response = $this->actingAs($admin)->get(route('enrollments.index'));
+
+        $response->assertOk();
+        $response->assertViewHas('enrollments', function ($enrollments) use ($first, $second) {
+            return $enrollments->pluck('id')->contains($first->id)
+                && $enrollments->pluck('id')->contains($second->id);
         });
     }
 
@@ -283,5 +383,27 @@ class EnrollmentControllerTest extends TestCase
 
         // active-learning Middleware で 403
         $response->assertForbidden();
+    }
+
+    /**
+     * 担当資格 1 つと、担当外の資格 1 つを持つコーチを用意する。
+     *
+     * @return array{0: User, 1: Certification, 2: Certification}
+     */
+    private function coachWithAssignedAndOtherCertification(): array
+    {
+        $admin = User::factory()->admin()->create();
+        $coach = User::factory()->coach()->inProgress()->create();
+        $assignedCert = Certification::factory()->published()->create();
+        $otherCert = Certification::factory()->published()->create();
+        CertificationCoachAssignment::create([
+            'id' => (string) Str::ulid(),
+            'certification_id' => $assignedCert->id,
+            'user_id' => $coach->id,
+            'assigned_by_user_id' => $admin->id,
+            'assigned_at' => now(),
+        ]);
+
+        return [$coach, $assignedCert, $otherCert];
     }
 }
