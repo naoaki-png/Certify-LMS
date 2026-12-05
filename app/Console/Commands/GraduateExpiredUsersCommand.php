@@ -20,6 +20,12 @@ use Illuminate\Console\Command;
  */
 class GraduateExpiredUsersCommand extends Command
 {
+    /**
+     * 1 回に読み込む件数。処理しながら絞り込み条件の状態を更新するため、offset 方式の chunk ではなく
+     * 主キーで区切る chunkById を使う(chunk だと、処理済みの件数分だけ取得位置がずれて取りこぼす)。
+     */
+    private const CHUNK_SIZE = 100;
+
     protected $signature = 'users:graduate-expired';
 
     protected $description = 'プラン期間満了のユーザーを graduated に自動遷移する。';
@@ -33,8 +39,7 @@ class GraduateExpiredUsersCommand extends Command
             ->where('status', UserStatus::InProgress->value)
             ->whereNotNull('plan_expires_at')
             ->where('plan_expires_at', '<', now())
-            ->orderBy('id')
-            ->chunk(100, function ($users) use ($action, &$count): void {
+            ->chunkById(self::CHUNK_SIZE, function ($users) use ($action, &$count): void {
                 foreach ($users as $user) {
                     $action($user);
                     $count++;

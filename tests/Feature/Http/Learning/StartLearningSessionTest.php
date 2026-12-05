@@ -13,6 +13,7 @@ use App\Models\LearningSession;
 use App\Models\Part;
 use App\Models\Section;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -123,7 +124,7 @@ class StartLearningSessionTest extends TestCase
     /**
      * 受講登録済みの受講生と、その資格配下の Section を作る。
      *
-     * @param \Illuminate\Database\Eloquent\Factories\Factory<Certification> $certification
+     * @param Factory<Certification> $certification
      *
      * @return array{0: User, 1: Section}
      */
