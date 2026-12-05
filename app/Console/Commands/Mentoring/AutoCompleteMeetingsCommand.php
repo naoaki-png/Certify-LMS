@@ -17,6 +17,12 @@ use Illuminate\Console\Command;
  */
 class AutoCompleteMeetingsCommand extends Command
 {
+    /**
+     * 1 回に読み込む件数。処理しながら絞り込み条件の状態を更新するため、offset 方式の chunk ではなく
+     * 主キーで区切る chunkById を使う(chunk だと、処理済みの件数分だけ取得位置がずれて取りこぼす)。
+     */
+    private const CHUNK_SIZE = 100;
+
     protected $signature = 'meetings:auto-complete';
 
     protected $description = 'scheduled_at + 60 分を過ぎた予約済の面談を完了状態へ自動遷移する';
@@ -28,8 +34,7 @@ class AutoCompleteMeetingsCommand extends Command
         Meeting::query()
             ->where('status', MeetingStatus::Reserved->value)
             ->where('scheduled_at', '<', now()->subMinutes(60))
-            ->orderBy('id')
-            ->chunk(100, function ($meetings) use ($action, &$count): void {
+            ->chunkById(self::CHUNK_SIZE, function ($meetings) use ($action, &$count): void {
                 foreach ($meetings as $meeting) {
                     $action($meeting);
                     $count++;

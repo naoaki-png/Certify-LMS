@@ -20,6 +20,12 @@ use Illuminate\Support\Facades\DB;
  */
 class FailExpiredEnrollmentsCommand extends Command
 {
+    /**
+     * 1 回に読み込む件数。処理しながら絞り込み条件の状態を更新するため、offset 方式の chunk ではなく
+     * 主キーで区切る chunkById を使う(chunk だと、処理済みの件数分だけ取得位置がずれて取りこぼす)。
+     */
+    private const CHUNK_SIZE = 100;
+
     protected $signature = 'enrollments:fail-expired';
 
     protected $description = '目標受験日を超過した learning Enrollment を failed に自動遷移する。';
@@ -35,8 +41,7 @@ class FailExpiredEnrollmentsCommand extends Command
             ->where('status', EnrollmentStatus::Learning->value)
             ->whereNotNull('exam_date')
             ->whereDate('exam_date', '<', now()->toDateString())
-            ->orderBy('id')
-            ->chunk(100, function ($enrollments) use ($statusChanger, $defaultEnrollmentService, &$count): void {
+            ->chunkById(self::CHUNK_SIZE, function ($enrollments) use ($statusChanger, $defaultEnrollmentService, &$count): void {
                 foreach ($enrollments as $enrollment) {
                     DB::transaction(function () use ($enrollment, $statusChanger, $defaultEnrollmentService) {
                         $enrollment->update(['status' => EnrollmentStatus::Failed->value]);
