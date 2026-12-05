@@ -41,14 +41,14 @@ final class FetchCoachDashboardAction
     {
         $coachingCertificationIds = $coach->coachingCertificationIds();
 
+        // 一覧の各行で使う user / certification は eager load、最終活動日時(learningSessions の started_at の最大値)は
+        // withMax で 1 回のクエリにまとめ、担当受講生の人数に依らずクエリ数を一定にする。
         $assignedEnrollments = Enrollment::query()
             ->whereIn('certification_id', $coachingCertificationIds)
             ->whereIn('status', [EnrollmentStatus::Learning, EnrollmentStatus::Passed])
+            ->with(['user', 'certification'])
+            ->withMax('learningSessions as last_activity_at', 'started_at')
             ->get();
-
-        foreach ($assignedEnrollments as $enrollment) {
-            $enrollment->last_activity_at = $enrollment->learningSessions()->max('started_at');
-        }
 
         $todayAndTomorrowMeetings = Meeting::query()
             ->where('coach_id', $coach->id)
