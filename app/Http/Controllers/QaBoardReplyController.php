@@ -8,6 +8,7 @@ use App\Http\Requests\QaBoardReply\StoreRequest;
 use App\Http\Requests\QaBoardReply\UpdateRequest;
 use App\Models\QaReply;
 use App\Models\QaThread;
+use App\Services\Notification\NotificationService;
 use App\UseCases\QaBoardReply\DestroyAction;
 use App\UseCases\QaBoardReply\StoreAction;
 use App\UseCases\QaBoardReply\UpdateAction;
@@ -22,11 +23,14 @@ use Illuminate\View\View;
  */
 class QaBoardReplyController extends Controller
 {
-    public function store(QaThread $thread, StoreRequest $request, StoreAction $action): RedirectResponse
+    public function store(QaThread $thread, StoreRequest $request, StoreAction $action, NotificationService $notifications): RedirectResponse
     {
         $this->authorize('view', $thread);
 
         $reply = $action($thread, $request->user(), $request->validated());
+
+        // 投稿のトランザクションが確定した後に、スレッドの投稿者へ通知する(本人の回答は通知しない)。
+        $notifications->qaReplyPosted($reply, $request->user());
 
         return redirect()
             ->to(route('qa-board.show', $thread).'#reply-'.$reply->id)
