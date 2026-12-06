@@ -12,6 +12,7 @@ use App\Enums\UserStatus;
 use App\Models\Certificate;
 use App\Models\Certification;
 use App\Models\Enrollment;
+use App\Models\EnrollmentGoal;
 use App\Models\EnrollmentStatusLog;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
@@ -25,7 +26,7 @@ use Illuminate\Support\Carbon;
  *
  * 1. **固定アカウント**(deterministic): 動作確認・スクショ撮影で安定して参照できる「決まったユーザー」の受講登録を生成する。
  *    - `student@certify-lms.test` を CertificationSeeder 投入の published 資格 4 件に learning で登録(ダッシュボードの合格可能性バンド safe / warning / danger / データ不足 を 1 画面で網羅するため)
- *    - 1 件目に達成済 / 未達成の個人目標を 2 件追加(目標 CRUD・達成マーク UI の即時確認用)
+ *    - 1 件目に個人目標を 6 件追加(達成済 / 未達成、期日あり / なし / 同じ期日 / 過去の期日が混在。目標 CRUD・達成マーク・並び順の即時確認用)
  *    - coach@(`coach1`) / coach2@ / admin@ が固定 student の Enrollment にメモを残す(他コーチ越境拒否シナリオ用)
  *
  * 2. **状態網羅 demo データ**(Factory + state + count): 一覧 / フィルタ / 状態遷移ボタン / 認可境界が各 status で動くことを実機確認する。
@@ -152,6 +153,55 @@ final class EnrollmentSeeder extends Seeder
                     'changed_reason' => '新規登録',
                 ],
             );
+
+            if ($index === 0) {
+                $this->seedFixedStudentGoals($enrollment);
+            }
+        }
+    }
+
+    /**
+     * 固定 student の 1 件目に個人目標を投入する(視覚区別・達成マーク / 解除・編集 / 削除・並び順の確認用)。
+     *
+     * 並び順の確認用に、期日あり・期日なし・同じ期日・過去の期日、達成済みを混ぜる。
+     */
+    private function seedFixedStudentGoals(Enrollment $enrollment): void
+    {
+        $goals = [
+            ['title' => '基礎ターム第 1 章を読み終える', 'target_date' => now()->subDays(5), 'achieved_at' => now()->subDays(3), 'created_at' => now()->subDays(10)],
+            ['title' => '過去問を 1 年分解き終える', 'target_date' => now()->addDays(7), 'achieved_at' => null, 'created_at' => now()->subDays(6)],
+            ['title' => '苦手分野を復習する', 'target_date' => now()->addDays(7), 'achieved_at' => null, 'created_at' => now()->subDays(1)],
+            ['title' => '模試で合格点を取る', 'target_date' => now()->addDays(30), 'achieved_at' => null, 'created_at' => now()->subDays(4)],
+            ['title' => '申込手続きを済ませる', 'target_date' => now()->subDays(3), 'achieved_at' => null, 'created_at' => now()->subDays(8)],
+            ['title' => '毎朝 30 分の学習を習慣にする', 'target_date' => null, 'achieved_at' => null, 'created_at' => now()->subDays(2)],
+        ];
+
+        // achieved_at / created_at は $fillable 外(通常の編集で変えないため)。Seeder だけ guard を外して直接入れる
+        EnrollmentGoal::unguarded(function () use ($enrollment, $goals): void {
+            foreach ($goals as $goal) {
+                EnrollmentGoal::query()->firstOrCreate(
+                    ['enrollment_id' => $enrollment->id, 'title' => $goal['title']],
+                    [
+                        'description' => null,
+                        'target_date' => $goal['target_date']?->toDateString(),
+                        'achieved_at' => $goal['achieved_at'],
+                        'created_at' => $goal['created_at'],
+                        'updated_at' => $goal['created_at'],
+                    ],
+                );
+            }
+        });
+    }
+
+    /**
+     * demo 受講生の受講登録に個人目標を散らす(コーチ / 管理者 / 他受講生からの閲覧の認可分岐の確認用)。
+     */
+    private function seedDemoGoals(Enrollment $enrollment, string $state): void
+    {
+        EnrollmentGoal::factory()->forEnrollment($enrollment)->create(['title' => '毎日 1 セクションずつ進める']);
+
+        if ($state === 'passed') {
+            EnrollmentGoal::factory()->forEnrollment($enrollment)->achieved()->create(['title' => '試験に合格する']);
         }
     }
 
@@ -201,6 +251,7 @@ final class EnrollmentSeeder extends Seeder
             ]);
 
             $this->seedStatusLogs($enrollment, $pattern['state'], $student);
+            $this->seedDemoGoals($enrollment, $pattern['state']);
 
             if ($pattern['state'] === 'passed') {
                 $this->issueCertificate($enrollment, $passedAt);
