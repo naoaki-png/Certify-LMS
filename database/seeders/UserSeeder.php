@@ -8,6 +8,7 @@ use App\Enums\UserStatus;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * 開発用シードユーザー。
@@ -35,6 +36,24 @@ class UserSeeder extends Seeder
     {
         $this->createFixedAccounts();
         $this->createDemoStudents();
+        $this->attachSampleAvatar();
+    }
+
+    /**
+     * アイコン設定済みと未設定を混在させる。固定アカウントではコーチ太郎だけに設定する。
+     */
+    private function attachSampleAvatar(): void
+    {
+        $path = 'avatars/seed-coach.png';
+
+        // 単色 1px の PNG(画面では円形に引き伸ばして表示される)
+        Storage::disk('public')->put($path, (string) base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        ));
+
+        User::query()
+            ->where('email', 'coach@certify-lms.test')
+            ->update(['avatar_url' => Storage::disk('public')->url($path)]);
     }
 
     /**

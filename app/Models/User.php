@@ -279,6 +279,18 @@ class User extends Authenticatable
     }
 
     /**
+     * アイコン画像の public disk 上のパス。未設定、またはアプリが保存した画像でなければ null。
+     */
+    public function avatarStoragePath(): ?string
+    {
+        if ($this->avatar_url === null || ! str_contains($this->avatar_url, '/storage/avatars/')) {
+            return null;
+        }
+
+        return 'avatars/'.basename($this->avatar_url);
+    }
+
+    /**
      * Laravel フレームワーク側のシグナル(`Illuminate\Foundation\Auth\User::sendPasswordResetNotification($token)`)
      * との LSP 整合のため、引数に型宣言を付与しない(親クラスが parameter type なしで宣言しているため)。
      *
