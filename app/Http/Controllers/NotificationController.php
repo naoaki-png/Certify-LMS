@@ -38,9 +38,12 @@ class NotificationController extends Controller
         return view('notifications.index', $result + ['tab' => $tab]);
     }
 
-    public function show(DatabaseNotification $notification): View
+    public function show(DatabaseNotification $notification, MarkAsReadAction $action): View
     {
         $this->authorize('view', $notification);
+
+        // 一覧を経由せず直接開いた場合(メールのリンクなど)も既読にする。
+        $action($notification);
 
         return view('notifications.show', ['notification' => $notification]);
     }
