@@ -13,6 +13,7 @@ use App\Models\Certificate;
 use App\Models\Certification;
 use App\Models\Enrollment;
 use App\Models\EnrollmentGoal;
+use App\Models\EnrollmentNote;
 use App\Models\EnrollmentStatusLog;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
@@ -75,6 +76,31 @@ final class EnrollmentSeeder extends Seeder
 
         $this->enrollDemoStudents($demoStudents, $publishedCertifications, $admin);
         $this->enrollNoQuotaStudent($publishedCertifications);
+        $this->seedNotes($fixedStudent, $admin);
+    }
+
+    /**
+     * 担当コーチがいる受講登録にコーチメモを入れる。固定 student には担当コーチと管理者の両方のメモを入れ、
+     * 自分のメモ / 他人のメモの出し分けと、受講生に見えないことを確認できるようにする。
+     */
+    private function seedNotes(?User $fixedStudent, ?User $admin): void
+    {
+        Enrollment::query()->with('certification.coaches')->get()
+            ->each(function (Enrollment $enrollment) use ($fixedStudent, $admin): void {
+                $coaches = $enrollment->certification->coaches;
+                $isFixed = $enrollment->user_id === $fixedStudent?->id;
+                $authors = $isFixed ? $coaches->when($admin !== null, fn ($c) => $c->concat([$admin])) : $coaches->take(1);
+
+                foreach ($authors as $author) {
+                    if (EnrollmentNote::query()->where('enrollment_id', $enrollment->id)->where('author_user_id', $author->id)->exists()) {
+                        continue;
+                    }
+
+                    EnrollmentNote::factory()->forEnrollment($enrollment)->by($author)->create([
+                        'body' => "{$author->name} のメモ: 学習ペースと苦手分野を次回の面談で確認する。",
+                    ]);
+                }
+            });
     }
 
     /**
