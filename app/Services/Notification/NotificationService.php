@@ -6,11 +6,13 @@ namespace App\Services\Notification;
 
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
+use App\Models\Announcement;
 use App\Models\ChatMember;
 use App\Models\ChatMessage;
 use App\Models\Meeting;
 use App\Models\QaReply;
 use App\Models\User;
+use App\Notifications\AdminAnnouncement;
 use App\Notifications\BusinessNotification;
 use App\Notifications\ChatMessageReceived;
 use App\Notifications\MeetingCanceled;
@@ -68,13 +70,29 @@ class NotificationService
     }
 
     /**
-     * @param Collection<int, User|null> $candidates
+     * 管理者お知らせを配信する。
+     *
+     * @param Collection<int, User> $recipients
+     *
+     * @return int アプリ内通知を作れた件数
      */
-    private function deliver(BusinessNotification $notification, Collection $candidates, User $actor): void
+    public function announcementDispatched(Announcement $announcement, Collection $recipients, User $actor): int
+    {
+        return $this->deliver(new AdminAnnouncement($announcement), $recipients, $actor);
+    }
+
+    /**
+     * @param Collection<int, User|null> $candidates
+     *
+     * @return int アプリ内通知を作れた件数
+     */
+    private function deliver(BusinessNotification $notification, Collection $candidates, User $actor): int
     {
         $recipients = $candidates
             ->filter(fn (?User $user) => $user !== null && $this->isDeliverable($user, $actor))
             ->unique('id');
+
+        $stored = 0;
 
         foreach ($recipients as $recipient) {
             // 宛先ごとに別の通知 ID(ULID)を振る。
@@ -82,9 +100,13 @@ class NotificationService
             $perRecipient->id = (string) Str::ulid();
 
             foreach (self::CHANNELS as $channel) {
-                $this->sendOnChannel($perRecipient, $recipient, $channel);
+                if ($this->sendOnChannel($perRecipient, $recipient, $channel) && $channel === 'database') {
+                    $stored++;
+                }
             }
         }
+
+        return $stored;
     }
 
     private function isDeliverable(User $user, User $actor): bool
@@ -94,7 +116,7 @@ class NotificationService
             && $user->status === UserStatus::InProgress;
     }
 
-    private function sendOnChannel(BusinessNotification $notification, User $recipient, string $channel): void
+    private function sendOnChannel(BusinessNotification $notification, User $recipient, string $channel): bool
     {
         $context = [
             'channel' => $channel,
@@ -106,8 +128,12 @@ class NotificationService
         try {
             $recipient->notifyNow($notification, [$channel]);
             Log::info('notification.sent', $context);
+
+            return true;
         } catch (Throwable $e) {
             Log::error('notification.failed', $context + ['error' => $e->getMessage()]);
+
+            return false;
         }
     }
 }
