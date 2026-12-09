@@ -100,4 +100,64 @@ class TermJudgementServiceTest extends TestCase
 
         $this->assertEquals($originalUpdatedAt->timestamp, $enrollment->refresh()->updated_at->timestamp);
     }
+
+    public function test_canceled_session_is_not_counted_as_active_mock(): void
+    {
+        $enrollment = Enrollment::factory()->create(['current_term' => TermType::BasicLearning->value]);
+        $exam = MockExam::factory()->for($enrollment->certification)->create();
+        MockExamSession::factory()->for($enrollment)->for($exam)->count(3)->create(['status' => 'canceled']);
+
+        $term = $this->service->recalculate($enrollment);
+
+        $this->assertSame(TermType::BasicLearning, $term);
+        $this->assertSame(TermType::BasicLearning, $enrollment->refresh()->current_term);
+    }
+
+    public function test_returns_basic_learning_when_only_canceled_and_not_started_sessions_exist(): void
+    {
+        $enrollment = Enrollment::factory()->create(['current_term' => TermType::MockPractice->value]);
+        $exam = MockExam::factory()->for($enrollment->certification)->create();
+        MockExamSession::factory()->for($enrollment)->for($exam)->create(['status' => 'canceled']);
+        MockExamSession::factory()->for($enrollment)->for($exam)->create(['status' => 'not_started']);
+
+        $term = $this->service->recalculate($enrollment);
+
+        $this->assertSame(TermType::BasicLearning, $term);
+    }
+
+    public function test_stays_mock_practice_when_in_progress_session_remains_besides_canceled(): void
+    {
+        $enrollment = Enrollment::factory()->create(['current_term' => TermType::MockPractice->value]);
+        $exam = MockExam::factory()->for($enrollment->certification)->create();
+        MockExamSession::factory()->for($enrollment)->for($exam)->create(['status' => 'canceled']);
+        MockExamSession::factory()->for($enrollment)->for($exam)->create(['status' => 'in_progress']);
+
+        $term = $this->service->recalculate($enrollment);
+
+        $this->assertSame(TermType::MockPractice, $term);
+    }
+
+    public function test_stays_mock_practice_when_graded_session_remains_besides_canceled(): void
+    {
+        $enrollment = Enrollment::factory()->create(['current_term' => TermType::MockPractice->value]);
+        $exam = MockExam::factory()->for($enrollment->certification)->create();
+        MockExamSession::factory()->for($enrollment)->for($exam)->create(['status' => 'canceled']);
+        MockExamSession::factory()->for($enrollment)->for($exam)->create(['status' => 'graded']);
+
+        $term = $this->service->recalculate($enrollment);
+
+        $this->assertSame(TermType::MockPractice, $term);
+    }
+
+    public function test_only_sessions_of_the_same_enrollment_are_considered(): void
+    {
+        $enrollment = Enrollment::factory()->create(['current_term' => TermType::MockPractice->value]);
+        $other = Enrollment::factory()->create();
+        $exam = MockExam::factory()->for($other->certification)->create();
+        MockExamSession::factory()->for($other)->for($exam)->create(['status' => 'in_progress']);
+
+        $term = $this->service->recalculate($enrollment);
+
+        $this->assertSame(TermType::BasicLearning, $term);
+    }
 }
