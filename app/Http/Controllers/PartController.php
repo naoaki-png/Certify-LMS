@@ -17,6 +17,7 @@ use App\UseCases\Part\ShowAction;
 use App\UseCases\Part\StoreAction;
 use App\UseCases\Part\UnpublishAction;
 use App\UseCases\Part\UpdateAction;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
 
@@ -96,9 +97,14 @@ class PartController extends Controller
             ->with('success', 'Partを下書きに戻しました。');
     }
 
-    public function reorder(Certification $certification, ReorderRequest $request, ReorderAction $action): RedirectResponse
+    public function reorder(Certification $certification, ReorderRequest $request, ReorderAction $action): JsonResponse|RedirectResponse
     {
         $action($certification, $request->validated()['ids']);
+
+        // 画面のドラッグ操作は JSON を求める。リダイレクトを返すと fetch が PATCH のまま追いかけてしまう
+        if ($request->wantsJson()) {
+            return response()->json(['message' => '並び順を更新しました。']);
+        }
 
         return redirect()
             ->route('admin.certifications.parts.index', $certification)
