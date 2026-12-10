@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Enums\MeetingStatus;
 use App\Exceptions\Mentoring\MeetingOutOfAvailabilityException;
 use App\Models\Certification;
 use App\Models\CoachAvailability;
@@ -47,10 +46,10 @@ final class MeetingAvailabilityService
             ->where('is_active', true)
             ->get();
 
+        // (coach_id, scheduled_at) UNIQUE は status を問わないため、キャンセル済みの枠も空きとして扱わない
         $existingMeetings = Meeting::query()
             ->whereIn('coach_id', $coachIds)
             ->whereBetween('scheduled_at', [$dayStart, $dayEnd])
-            ->whereIn('status', [MeetingStatus::Reserved->value, MeetingStatus::Completed->value])
             ->get(['coach_id', 'scheduled_at']);
 
         // 予約済スロットを (coach_id => Set<H:i>) で索引化
