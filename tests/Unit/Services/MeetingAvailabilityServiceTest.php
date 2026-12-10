@@ -66,6 +66,25 @@ class MeetingAvailabilityServiceTest extends TestCase
         $this->assertEquals(['09:00', '11:00'], $times);
     }
 
+    public function test_excludes_existing_canceled_meetings(): void
+    {
+        $certification = Certification::factory()->published()->create();
+        $coach = User::factory()->coach()->create();
+        $student = User::factory()->student()->create();
+        $this->attachCoach($certification, $coach);
+
+        $date = Carbon::parse('2026-06-01');
+        CoachAvailability::factory()->forCoach($coach)->onDay(1)->timeRange('09:00:00', '12:00:00')->create();
+        Meeting::factory()->canceled()->forCoach($coach)->forStudent($student)->create([
+            'scheduled_at' => Carbon::parse('2026-06-01 10:00:00'),
+        ]);
+
+        $slots = app(MeetingAvailabilityService::class)->slotsForCertification($certification, $date);
+
+        $times = $slots->map(fn (array $s) => $s['slot_start']->format('H:i'))->all();
+        $this->assertEquals(['09:00', '11:00'], $times);
+    }
+
     public function test_excludes_inactive_availability(): void
     {
         $certification = Certification::factory()->published()->create();
