@@ -6,12 +6,14 @@ namespace App\Services;
 
 use App\Enums\EnrollmentStatus;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Enrollment 集計を提供する Service。admin ダッシュボード KPI で利用される。
  *
- * 全体 KPI(adminKpi)と資格別修了率(completionRateByCertification)は全 enrollment を走査する重い集計。
+ * 全体 KPI(adminKpi)と資格別修了率(completionRateByCertification)は全 enrollment を走査する重い集計のため、
+ * 結果を一定時間キャッシュする。受講状態が変わったときは forgetAdminDashboardCache() で両方を消す。
  *
  * 集計対象は SoftDelete 除外。paused 集計は採用しない(3 値モデル)。
  * 受講生ダッシュボードの Action / Controller テストで Mockery 経由 mock するため `final` は付けない。
@@ -24,6 +26,34 @@ class EnrollmentStatsService
      * @return array{learning_count: int, passed_count: int, failed_count: int, total: int, by_certification: array<int, array{certification_id: string, certification_name: string, learning: int, passed: int, failed: int, total: int}>}
      */
     public function adminKpi(): array
+    {
+        return Cache::remember(
+            config('dashboard.admin_kpi_cache_key'),
+            config('dashboard.admin_cache_ttl_seconds'),
+            fn (): array => $this->calculateAdminKpi(),
+        );
+    }
+
+    /**
+     * 管理者ダッシュボードの集計キャッシュ(全体 KPI・資格別修了率)を消す。
+     *
+     * トランザクションの途中で消すと、確定前の古い件数で集計し直されて残ることがあるため、確定後に消す。
+     * トランザクションの外で呼ばれた場合は、その場で消す。
+     */
+    public function forgetAdminDashboardCache(): void
+    {
+        DB::afterCommit(function (): void {
+            Cache::forget(config('dashboard.admin_kpi_cache_key'));
+            Cache::forget(config('dashboard.admin_completion_rate_cache_key'));
+        });
+    }
+
+    /**
+     * 全体 KPI を集計する内部ヘルパー。
+     *
+     * @return array{learning_count: int, passed_count: int, failed_count: int, total: int, by_certification: array<int, array{certification_id: string, certification_name: string, learning: int, passed: int, failed: int, total: int}>}
+     */
+    private function calculateAdminKpi(): array
     {
         $counts = DB::table('enrollments')
             ->whereNull('deleted_at')
@@ -76,6 +106,20 @@ class EnrollmentStatsService
      * @return Collection<int, array{certification_id: string, certification_name: string, learning: int, passed: int, failed: int, total: int, completion_rate: float}>
      */
     public function completionRateByCertification(): Collection
+    {
+        return Cache::remember(
+            config('dashboard.admin_completion_rate_cache_key'),
+            config('dashboard.admin_cache_ttl_seconds'),
+            fn (): Collection => $this->calculateCompletionRateByCertification(),
+        );
+    }
+
+    /**
+     * 資格別の修了率を集計する内部ヘルパー。
+     *
+     * @return Collection<int, array{certification_id: string, certification_name: string, learning: int, passed: int, failed: int, total: int, completion_rate: float}>
+     */
+    private function calculateCompletionRateByCertification(): Collection
     {
         return collect($this->byCertification())
             ->filter(fn (array $row): bool => $row['total'] > 0)

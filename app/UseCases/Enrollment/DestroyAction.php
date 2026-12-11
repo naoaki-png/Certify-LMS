@@ -8,6 +8,7 @@ use App\Enums\EnrollmentStatus;
 use App\Exceptions\Enrollment\EnrollmentInvalidTransitionException;
 use App\Models\Enrollment;
 use App\Services\DefaultEnrollmentService;
+use App\Services\EnrollmentStatsService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -20,6 +21,7 @@ final class DestroyAction
 {
     public function __construct(
         private readonly DefaultEnrollmentService $defaultEnrollmentService,
+        private readonly EnrollmentStatsService $stats,
     ) {}
 
     /**
@@ -37,6 +39,9 @@ final class DestroyAction
             $enrollment->delete();
 
             $this->defaultEnrollmentService->resolveAfterStatusChange($user, $enrollment);
+
+            // 受講解除は状態遷移ログを残さず、EnrollmentStatusChangeService を通らないため、ここで消す
+            $this->stats->forgetAdminDashboardCache();
         });
     }
 }
