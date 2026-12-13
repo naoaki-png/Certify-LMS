@@ -7,6 +7,7 @@ namespace App\Services\Notification;
 use App\Enums\MeetingReminderWindow;
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
+use App\Jobs\SendBusinessNotification;
 use App\Models\Announcement;
 use App\Models\ChatMember;
 use App\Models\ChatMessage;
@@ -21,24 +22,18 @@ use App\Notifications\MeetingReminder;
 use App\Notifications\MeetingReserved;
 use App\Notifications\QaReplyReceived;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use Throwable;
 
 /**
- * 業務イベントの通知(アプリ内 + メール)を、業務処理が確定した後に送るサービス。
+ * 業務イベントの通知(アプリ内 + メール)を、宛先 1 人につき 1 ジョブとしてキューへ積むサービス。
  *
- * - 呼び出し側(Controller / Command)が DB::transaction を抜けた後に呼ぶ。トランザクションの中では呼ばない
- * - 宛先ごと・channel ごと(database / mail)に try/catch し、結果を別々にログへ残す。
- *   どちらが失敗しても例外は外に出さない(業務処理は取り消さない)
+ * - 呼び出し側(Controller / Action / Command)が DB::transaction を抜けた後に呼ぶ。
+ *   トランザクションの中で呼ばれても、ジョブは確定後に積まれる(SendBusinessNotification の afterCommit)
+ * - 実際の送信・channel ごとのログ・再試行は SendBusinessNotification が行う。送信の失敗は業務処理を取り消さない
  * - 配信対象: 受講生・コーチで、状態が「受講中」のユーザーだけ。管理者・操作した本人は対象外
- * - メールは同期送信(キューは使わない)
  */
 class NotificationService
 {
-    /** @var array<int, string> */
-    private const CHANNELS = ['database', 'mail'];
-
     public function chatMessagePosted(ChatMessage $message, User $sender): void
     {
         $recipients = User::query()
@@ -74,33 +69,23 @@ class NotificationService
     /**
      * 面談リマインダーを、受講生と担当コーチのうち未送信の人へ送る。
      *
-     * アプリ内通知を「送信済み」の記録として使うため、先に作り、作れた場合だけメールを送る
-     * (アプリ内が失敗した宛先は、次の実行で両方を送り直せる)。
+     * アプリ内通知を「送信済み」の記録として使う。ここで送信済みの人を除き、
+     * キューで待っている間に届いた分は、ジョブの実行時にもう一度確かめて除く。
      *
-     * @return int アプリ内通知を作れた件数
+     * @return int キューに積んだ件数
      */
     public function meetingReminder(Meeting $meeting, MeetingReminderWindow $window): int
     {
-        $meeting->loadMissing(['student', 'coach']);
+        $meeting->loadMissing(['student', 'coach', 'enrollment.certification']);
 
         $notification = new MeetingReminder($meeting, $window);
-        $stored = 0;
 
-        foreach ([$meeting->student, $meeting->coach] as $recipient) {
-            if ($recipient === null || ! $this->isDeliverable($recipient) || $this->isReminded($recipient, $meeting, $window)) {
-                continue;
-            }
-
-            $perRecipient = clone $notification;
-            $perRecipient->id = (string) Str::ulid();
-
-            if ($this->sendOnChannel($perRecipient, $recipient, 'database')) {
-                $stored++;
-                $this->sendOnChannel($perRecipient, $recipient, 'mail');
-            }
-        }
-
-        return $stored;
+        return $this->dispatchEach(
+            $notification,
+            collect([$meeting->student, $meeting->coach])
+                ->filter(fn (?User $user) => $user !== null && $this->isDeliverable($user))
+                ->reject(fn (User $user) => $notification->alreadyDelivered($user)),
+        );
     }
 
     /**
@@ -108,7 +93,7 @@ class NotificationService
      *
      * @param Collection<int, User> $recipients
      *
-     * @return int アプリ内通知を作れた件数
+     * @return int キューに積んだ件数
      */
     public function announcementDispatched(Announcement $announcement, Collection $recipients, User $actor): int
     {
@@ -118,38 +103,34 @@ class NotificationService
     /**
      * @param Collection<int, User|null> $candidates
      *
-     * @return int アプリ内通知を作れた件数
+     * @return int キューに積んだ件数
      */
     private function deliver(BusinessNotification $notification, Collection $candidates, User $actor): int
     {
-        $recipients = $candidates
-            ->filter(fn (?User $user) => $user !== null && $this->isDeliverable($user, $actor))
-            ->unique('id');
+        return $this->dispatchEach(
+            $notification,
+            $candidates->filter(fn (?User $user) => $user !== null && $this->isDeliverable($user, $actor)),
+        );
+    }
 
-        $stored = 0;
+    /**
+     * 宛先ごとに別の通知 ID(ULID)を振り、1 人 1 ジョブで積む。
+     *
+     * @param Collection<int, User> $recipients
+     */
+    private function dispatchEach(BusinessNotification $notification, Collection $recipients): int
+    {
+        $count = 0;
 
-        foreach ($recipients as $recipient) {
-            // 宛先ごとに別の通知 ID(ULID)を振る。
+        foreach ($recipients->unique('id') as $recipient) {
             $perRecipient = clone $notification;
             $perRecipient->id = (string) Str::ulid();
 
-            foreach (self::CHANNELS as $channel) {
-                if ($this->sendOnChannel($perRecipient, $recipient, $channel) && $channel === 'database') {
-                    $stored++;
-                }
-            }
+            SendBusinessNotification::dispatch($perRecipient, $recipient);
+            $count++;
         }
 
-        return $stored;
-    }
-
-    private function isReminded(User $recipient, Meeting $meeting, MeetingReminderWindow $window): bool
-    {
-        return $recipient->notifications()
-            ->where('type', MeetingReminder::class)
-            ->where('data->meeting_id', $meeting->id)
-            ->where('data->reminder_window', $window->value)
-            ->exists();
+        return $count;
     }
 
     /** 操作した人がいない配信(定期実行)では $actor を渡さない。 */
@@ -158,26 +139,5 @@ class NotificationService
         return $user->id !== $actor?->id
             && in_array($user->role, [UserRole::Student, UserRole::Coach], true)
             && $user->status === UserStatus::InProgress;
-    }
-
-    private function sendOnChannel(BusinessNotification $notification, User $recipient, string $channel): bool
-    {
-        $context = [
-            'channel' => $channel,
-            'notification_type' => $notification->notificationType(),
-            'notification_id' => $notification->id,
-            'recipient_id' => $recipient->id,
-        ];
-
-        try {
-            $recipient->notifyNow($notification, [$channel]);
-            Log::info('notification.sent', $context);
-
-            return true;
-        } catch (Throwable $e) {
-            Log::error('notification.failed', $context + ['error' => $e->getMessage()]);
-
-            return false;
-        }
     }
 }

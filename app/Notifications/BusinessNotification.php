@@ -14,7 +14,8 @@ use Illuminate\Notifications\Notification;
  *
  * - 一覧に出す内容(タイトル・本文・遷移先)は発火時点の値を `data` にそのまま保存する(後から元データが消えても変わらない)
  * - 遷移先は「ルート名 + パラメータ」で保存し、既読化時に URL へ解決する(ルートが無ければ一覧へ戻す)
- * - 送信は NotificationService が channel 単位で行う(アプリ内とメールの成否を別々に扱うため)
+ * - 送信は SendBusinessNotification ジョブが channel 単位で行う(アプリ内とメールの成否を別々に扱うため)
+ * - キューに積むため、モデルそのものではなく、表示に使う値(文字列など)だけを持つ
  */
 abstract class BusinessNotification extends Notification
 {
@@ -33,6 +34,15 @@ abstract class BusinessNotification extends Notification
      * @return array{0: string, 1: array<string, string>}
      */
     abstract public function target(User $notifiable): array;
+
+    /**
+     * 同じ内容をすでに受け取っているか。true なら送信ジョブは何も送らない。
+     * 既定は false(毎回送る)。二重配信を防ぎたい通知だけが上書きする。
+     */
+    public function alreadyDelivered(User $notifiable): bool
+    {
+        return false;
+    }
 
     /**
      * @return array<int, string>

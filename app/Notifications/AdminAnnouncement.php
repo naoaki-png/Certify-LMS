@@ -14,7 +14,15 @@ use Illuminate\Support\Str;
  */
 class AdminAnnouncement extends BusinessNotification
 {
-    public function __construct(private readonly Announcement $announcement) {}
+    private readonly string $announcementTitle;
+
+    private readonly string $body;
+
+    public function __construct(Announcement $announcement)
+    {
+        $this->announcementTitle = $announcement->title;
+        $this->body = $announcement->body;
+    }
 
     public function notificationType(): string
     {
@@ -23,18 +31,18 @@ class AdminAnnouncement extends BusinessNotification
 
     public function title(): string
     {
-        return $this->announcement->title;
+        return $this->announcementTitle;
     }
 
     /** 一覧に出す抜粋。 */
     public function message(): string
     {
-        return Str::limit(str_replace("\n", ' ', $this->announcement->body), 100);
+        return Str::limit(str_replace("\n", ' ', $this->body), 100);
     }
 
     public function mailSubject(): string
     {
-        return $this->announcement->title;
+        return $this->announcementTitle;
     }
 
     public function target(User $notifiable): array
@@ -44,7 +52,7 @@ class AdminAnnouncement extends BusinessNotification
 
     public function toArray(object $notifiable): array
     {
-        return parent::toArray($notifiable) + ['body' => $this->announcement->body];
+        return parent::toArray($notifiable) + ['body' => $this->body];
     }
 
     /**
@@ -57,8 +65,8 @@ class AdminAnnouncement extends BusinessNotification
             ->subject('【Certify LMS】'.$this->mailSubject())
             ->view('emails.announcement', [
                 'name' => $notifiable->name,
-                'title' => $this->announcement->title,
-                'body' => $this->announcement->body,
+                'title' => $this->announcementTitle,
+                'body' => $this->body,
                 'url' => route('notifications.show', (string) $this->id),
             ]);
     }
