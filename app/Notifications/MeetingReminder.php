@@ -15,10 +15,26 @@ use Illuminate\Notifications\Messages\MailMessage;
  */
 final class MeetingReminder extends BusinessNotification
 {
+    private readonly string $meetingId;
+
+    private readonly string $scheduledAt;
+
+    private readonly string $certificationName;
+
+    private readonly ?string $topic;
+
+    private readonly ?string $meetingUrl;
+
     public function __construct(
-        private readonly Meeting $meeting,
+        Meeting $meeting,
         private readonly MeetingReminderWindow $window,
-    ) {}
+    ) {
+        $this->meetingId = $meeting->id;
+        $this->scheduledAt = $meeting->scheduled_at->format('Y/m/d H:i');
+        $this->certificationName = $meeting->enrollment?->certification?->name ?? '-';
+        $this->topic = $meeting->topic;
+        $this->meetingUrl = $meeting->meeting_url_snapshot;
+    }
 
     public function notificationType(): string
     {
@@ -35,7 +51,7 @@ final class MeetingReminder extends BusinessNotification
 
     public function message(): string
     {
-        return "日時: {$this->scheduledAt()} / 資格: {$this->certificationName()}";
+        return "日時: {$this->scheduledAt} / 資格: {$this->certificationName}";
     }
 
     public function mailSubject(): string
@@ -48,13 +64,27 @@ final class MeetingReminder extends BusinessNotification
 
     public function target(User $notifiable): array
     {
-        return ['meetings.show', ['meeting' => $this->meeting->id]];
+        return ['meetings.show', ['meeting' => $this->meetingId]];
+    }
+
+    /**
+     * 同じ面談・同じ窓のリマインダーを、この通知とは別の ID で受け取っていれば true。
+     * (自分自身の ID を除くのは、再試行で「アプリ内は作成済み・メールだけ残り」のときに止めないため)
+     */
+    public function alreadyDelivered(User $notifiable): bool
+    {
+        return $notifiable->notifications()
+            ->where('type', self::class)
+            ->where('data->meeting_id', $this->meetingId)
+            ->where('data->reminder_window', $this->window->value)
+            ->when($this->id !== null, fn ($query) => $query->whereKeyNot($this->id))
+            ->exists();
     }
 
     public function toArray(object $notifiable): array
     {
         return parent::toArray($notifiable) + [
-            'meeting_id' => $this->meeting->id,
+            'meeting_id' => $this->meetingId,
             'reminder_window' => $this->window->value,
         ];
     }
@@ -70,21 +100,11 @@ final class MeetingReminder extends BusinessNotification
             ->view('emails.meeting-reminder', [
                 'name' => $notifiable->name,
                 'title' => $this->title(),
-                'scheduledAt' => $this->scheduledAt(),
-                'certificationName' => $this->certificationName(),
-                'topic' => $this->meeting->topic,
-                'meetingUrl' => $this->meeting->meeting_url_snapshot,
-                'url' => route('meetings.show', $this->meeting->id),
+                'scheduledAt' => $this->scheduledAt,
+                'certificationName' => $this->certificationName,
+                'topic' => $this->topic,
+                'meetingUrl' => $this->meetingUrl,
+                'url' => route('meetings.show', $this->meetingId),
             ]);
-    }
-
-    private function scheduledAt(): string
-    {
-        return $this->meeting->scheduled_at->format('Y/m/d H:i');
-    }
-
-    private function certificationName(): string
-    {
-        return $this->meeting->enrollment?->certification?->name ?? '-';
     }
 }

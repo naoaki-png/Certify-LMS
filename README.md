@@ -109,6 +109,42 @@ http://localhost:8000 にアクセスし、下記の[ログインアカウント
 
 > 本サービスは**招待制**です。公開の会員登録画面はありません。新規ユーザーを作るには、管理者でログイン → ユーザー管理から招待 → Mailpit で招待メールの URL を開く → オンボーディング登録、という流れになります。
 
+## キュー（通知・メールの非同期送信）
+
+アプリ内通知・通知メール・招待メールは、操作の確定後にキュー（`jobs` テーブル）へ積み、worker が順に送ります。
+`.env` が `QUEUE_CONNECTION=database` のとき、**worker を起動していないと通知もメールも届きません**。
+
+### worker の起動
+
+```bash
+sail artisan queue:work
+```
+
+起動したターミナルは開いたままにしてください（止めるときは `Ctrl + C`）。
+コードを変更したときは、worker を再起動しないと新しいコードで動きません。
+
+```bash
+sail artisan queue:restart    # 処理中のジョブが終わったら、worker を止める（その後、再度 queue:work で起動）
+```
+
+### 失敗したときの動き
+
+- 一時的な失敗は、待ち時間を延ばしながら自動で再試行します（最初の 1 回 + 再試行 3 回。間隔は 10 秒 → 60 秒 → 300 秒）
+- 4 回とも失敗した送信は、失敗ジョブとして `failed_jobs` テーブルに記録されます
+- アプリ内通知の作成に成功してメールだけ失敗した場合、再試行ではメールだけを送り直します
+- 送信の結果は、channel（`database` / `mail`）ごとに `storage/logs/laravel.log` へ残ります（`notification.sent` / `notification.failed`）
+
+### 失敗ジョブの確認と再投入
+
+```bash
+sail artisan queue:failed               # 失敗ジョブの一覧（ID・失敗日時・例外）
+sail artisan queue:retry <ID>           # 1 件だけ再投入
+sail artisan queue:retry all            # すべて再投入
+sail artisan queue:forget <ID>          # 再投入せずに 1 件削除
+```
+
+再投入したジョブも、worker が起動していないと処理されません。
+
 ## テスト
 
 ```bash
@@ -140,6 +176,7 @@ sail bin pint --test     # 整形漏れの確認（CI 相当のチェック）
 
 `.env.example` をコピーするだけで、すべての機能がローカルで動作します（メールは Mailpit に配信されます）。
 
+- `QUEUE_CONNECTION` — 既定は `database`。通知・メールは worker が送ります（[キュー](#キュー通知メールの非同期送信)）。`sync` にすると、操作したその場で送ります（worker は不要）
 - `PUSHER_*` — チャットのリアルタイム配信に使用します。有効にする場合は Pusher のキーを取得して設定し、`BROADCAST_DRIVER=pusher` に変更してください。未設定（既定の `BROADCAST_DRIVER=log`）でもメッセージの送受信自体は動作し、相手画面へのリアルタイム反映のみ行われません
 
 新しい環境変数やセットアップ手順を追加した場合は、`.env.example` と本 README に追記し、チームの誰でも環境を再現できる状態を保ってください。
