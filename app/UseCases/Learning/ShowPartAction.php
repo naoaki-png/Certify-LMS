@@ -8,7 +8,7 @@ use App\Enums\CertificationStatus;
 use App\Enums\ContentStatus;
 use App\Models\Part;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
+use App\Services\Learning\LearningProgressService;
 use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -16,11 +16,15 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * /learning/parts/{part} (3 階層目、Chapter 一覧) のデータを準備する Action。
  *
  * 公開済 Chapter 一覧 + Part と資格の Published 確認 (非公開なら 404) に加え、
- * 各 Chapter の Section 総数 / 読了済 Section 数 を 1 ショット SQL で集計して Blade に渡す
+ * 各 Chapter の Section 総数 / 読了済 Section 数(LearningProgressService で集計)を Blade に渡す
  * (Chapter 完了バッジの表示用)。受講中 / 合格の受講登録が無い受講生は 403 (非公開の 404 を優先)。
  */
 final class ShowPartAction
 {
+    public function __construct(
+        private readonly LearningProgressService $progressService,
+    ) {}
+
     /**
      * @return array<string, mixed>
      */
@@ -48,23 +52,9 @@ final class ShowPartAction
             ->where('certification_id', $part->certification_id)
             ->first();
 
-        $completedByChapter = [];
-        if ($enrollment !== null && $chapters->isNotEmpty()) {
-            $rows = DB::table('sections')
-                ->join('section_progresses', function ($join) use ($enrollment) {
-                    $join->on('section_progresses.section_id', '=', 'sections.id')
-                        ->where('section_progresses.enrollment_id', '=', $enrollment->id);
-                })
-                ->whereIn('sections.chapter_id', $chapters->pluck('id'))
-                ->where('sections.status', ContentStatus::Published->value)
-                ->groupBy('sections.chapter_id')
-                ->selectRaw('sections.chapter_id AS chapter_id, COUNT(*) AS done')
-                ->get();
-
-            foreach ($rows as $row) {
-                $completedByChapter[(string) $row->chapter_id] = (int) $row->done;
-            }
-        }
+        $completedByChapter = $enrollment !== null
+            ? $this->progressService->readSectionCountsByChapter($enrollment, $chapters->pluck('id'))
+            : [];
 
         return [
             'part' => $part->load('certification'),
