@@ -119,7 +119,7 @@
                 </dl>
 
                 @can('resume', $enrollment)
-                    <form novalidate method="POST" action="{{ route('enrollments.resume', $enrollment) }}" class="mt-4">
+                    <form novalidate method="POST" action="{{ $isAdmin ? route('admin.enrollments.resume', $enrollment) : route('enrollments.resume', $enrollment) }}" class="mt-4">
                         @csrf
                         <x-button type="submit" variant="primary">
                             <x-icon name="arrow-path" class="w-4 h-4" />

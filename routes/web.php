@@ -275,11 +275,13 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->group(function () {
         ->except(['show', 'create', 'edit'])
         ->names('admin.certification-categories');
 
-    // 受講登録管理 — 試験日変更 / 手動学習中止のみ admin 専用(一覧 / 詳細は全ロール共有 group 側に定義)
+    // 受講登録管理 — 試験日変更 / 手動学習中止 / 学習中止からの再開は admin 専用(一覧 / 詳細は全ロール共有 group 側に定義)
     Route::patch('enrollments/{enrollment}/exam-date', [EnrollmentManagementController::class, 'updateExamDate'])
         ->name('admin.enrollments.updateExamDate');
     Route::post('enrollments/{enrollment}/fail', [EnrollmentManagementController::class, 'fail'])
         ->name('admin.enrollments.fail');
+    Route::post('enrollments/{enrollment}/resume', [EnrollmentManagementController::class, 'resume'])
+        ->name('admin.enrollments.resume');
 });
 
 // ============================================================
