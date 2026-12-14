@@ -8,6 +8,7 @@ use App\Http\Requests\Enrollment\FailRequest;
 use App\Http\Requests\Enrollment\UpdateExamDateRequest;
 use App\Models\Enrollment;
 use App\UseCases\Enrollment\FailAction;
+use App\UseCases\Enrollment\ResumeAction;
 use App\UseCases\Enrollment\UpdateExamDateAction;
 use Illuminate\Http\RedirectResponse;
 
@@ -16,6 +17,7 @@ use Illuminate\Http\RedirectResponse;
  *
  * - updateExamDate: 受講生に代わって目標受験日を変更
  * - fail: 受講生を学習中止(failed)状態へ手動遷移
+ * - resume: 学習中止(failed)の受講登録を学習中(learning)に戻す(受講生本人の再開は `EnrollmentController::resume`)
  *
  * 一覧 / 詳細は `EnrollmentController` の 3 ロール共有エンドポイント(`enrollments.index` / `enrollments.show`)に
  * 集約済。本 Controller は admin 専用業務(状態変更 + 履歴記録)のみを担う。受講登録の新規作成は受講生自身の
@@ -45,5 +47,20 @@ class EnrollmentManagementController extends Controller
         return redirect()
             ->route('enrollments.show', $enrollment)
             ->with('success', '受講登録を学習中止にしました。');
+    }
+
+    /**
+     * 認可は EnrollmentPolicy::resume(failed のときだけ、admin or 本人)、
+     * 状態遷移の条件(failed → learning のみ)は ResumeAction に任せる。受講生側の resume と同じ判定を使う。
+     */
+    public function resume(Enrollment $enrollment, ResumeAction $action): RedirectResponse
+    {
+        $this->authorize('resume', $enrollment);
+
+        $action($enrollment, auth()->user());
+
+        return redirect()
+            ->route('enrollments.show', $enrollment)
+            ->with('success', '学習を再開しました。');
     }
 }
