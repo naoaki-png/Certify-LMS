@@ -10,6 +10,7 @@ use App\Exceptions\Certification\EnrollmentNotPassedException;
 use App\Models\Certificate;
 use App\Models\Enrollment;
 use App\UseCases\Certificate\IssueAction;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -99,5 +100,34 @@ class IssueActionTest extends TestCase
         }
 
         $this->assertSame(1, Certificate::query()->where('enrollment_id', $enrollment->id)->count());
+    }
+
+    public function test_saves_pdf_file_when_issuing(): void
+    {
+        Storage::fake('private');
+
+        $enrollment = Enrollment::factory()->passed()->create();
+
+        $certificate = $this->app->make(IssueAction::class)($enrollment);
+
+        Storage::disk('private')->assertExists($certificate->pdf_path);
+    }
+
+    public function test_does_not_issue_certificate_when_pdf_saving_fails(): void
+    {
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('put')->andReturn(false);
+        Storage::shouldReceive('disk')->with('private')->andReturn($disk);
+
+        $enrollment = Enrollment::factory()->passed()->create();
+
+        try {
+            $this->app->make(IssueAction::class)($enrollment);
+            $this->fail('例外が投げられていない');
+        } catch (\RuntimeException $e) {
+            // expected
+        }
+
+        $this->assertDatabaseMissing('certificates', ['enrollment_id' => $enrollment->id]);
     }
 }

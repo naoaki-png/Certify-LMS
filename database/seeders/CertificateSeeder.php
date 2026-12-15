@@ -14,6 +14,7 @@ use App\Models\Certification;
 use App\Models\Enrollment;
 use App\Models\EnrollmentStatusLog;
 use App\Models\User;
+use App\Services\CertificatePdfService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
 
@@ -115,7 +116,7 @@ final class CertificateSeeder extends Seeder
     }
 
     /**
-     * Certificate を 1 件発行する。
+     * Certificate を 1 件発行し、PDF の実体も private ディスクに作る。
      */
     private function issueCertificateForEnrollment(Enrollment $enrollment): void
     {
@@ -128,5 +129,7 @@ final class CertificateSeeder extends Seeder
                 'issued_at' => $issuedAt,
             ])
             ->create();
+
+        app(CertificatePdfService::class)->generate($certificate);
     }
 }
