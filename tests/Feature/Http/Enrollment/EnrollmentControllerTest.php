@@ -12,6 +12,7 @@ use App\Models\MockExam;
 use App\Models\MockExamSession;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -343,6 +344,8 @@ class EnrollmentControllerTest extends TestCase
         $enrollment = Enrollment::factory()->for($student)->for($certification)->learning()->create();
         $exam = MockExam::factory()->for($certification)->create(['is_published' => true]);
         MockExamSession::factory()->for($enrollment)->for($exam)->create(['pass' => true]);
+
+        Storage::fake('private');
 
         $response = $this->actingAs($student)->post(route('enrollments.receiveCertificate', $enrollment));
 

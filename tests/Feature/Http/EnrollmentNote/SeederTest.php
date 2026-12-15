@@ -24,6 +24,7 @@ class SeederTest extends TestCase
     public function test_seeder_creates_notes_by_several_authors(): void
     {
         Storage::fake('public');
+        Storage::fake('private');
 
         $this->seed([UserSeeder::class, CertificationCategorySeeder::class, CertificationSeeder::class, EnrollmentSeeder::class]);
 

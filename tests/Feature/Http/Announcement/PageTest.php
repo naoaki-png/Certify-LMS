@@ -107,6 +107,7 @@ class PageTest extends TestCase
     public function test_seeder_creates_three_kinds_with_notifications(): void
     {
         Storage::fake('public');
+        Storage::fake('private');
 
         $this->seed([UserSeeder::class, CertificationCategorySeeder::class, CertificationSeeder::class, EnrollmentSeeder::class, AnnouncementSeeder::class]);
 
