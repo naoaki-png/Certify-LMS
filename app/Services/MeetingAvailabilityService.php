@@ -8,6 +8,7 @@ use App\Exceptions\Mentoring\MeetingOutOfAvailabilityException;
 use App\Models\Certification;
 use App\Models\CoachAvailability;
 use App\Models\Meeting;
+use App\Services\GoogleCalendar\GoogleCalendarService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -17,17 +18,26 @@ use Illuminate\Support\Collection;
  * 受講生の予約画面が「該当資格の担当コーチ全員の有効枠 Union」を 1 日単位で取得し、
  * 既存予約済時刻 を除外して各スロットの「予約可能なコーチ数」を返す。受講生にコーチ個別は提示せず、
  * 予約確定時にコーチを自動割当する。
+ * Google カレンダーと連携済みのコーチは、Google の予定と 1 分でも重なるスロットも除外する(S-A-01)。
  */
 final class MeetingAvailabilityService
 {
+    public function __construct(
+        private readonly GoogleCalendarService $googleCalendar,
+    ) {}
+
     /**
      * 指定 Certification の担当コーチ集合について、指定日 1 日分の 60 分単位空きスロットを返す。
      *
      * 1 リクエストあたり availability 1 クエリ + meetings 1 クエリ で完結させる。
+     * $busyByCoach を渡さなければ、連携済みコーチの Google の予定をここで取得する。
+     * DB トランザクションの中から呼ぶときは、先に busyRangesForCertification() で取得して渡すこと。
+     *
+     * @param array<string, list<array{start: Carbon, end: Carbon}>>|null $busyByCoach coach_id → Google の埋まり
      *
      * @return Collection<int, array{slot_start: Carbon, slot_end: Carbon, available_coach_count: int}>
      */
-    public function slotsForCertification(Certification $certification, Carbon $date): Collection
+    public function slotsForCertification(Certification $certification, Carbon $date, ?array $busyByCoach = null): Collection
     {
         $dayStart = $date->copy()->startOfDay();
         $dayEnd = $date->copy()->endOfDay();
@@ -39,6 +49,8 @@ final class MeetingAvailabilityService
         }
 
         $coachIds = $coaches->pluck('id')->all();
+
+        $busyByCoach ??= $this->googleCalendar->busyRangesByCoach($coaches, $dayStart, $dayEnd);
 
         $availabilities = CoachAvailability::query()
             ->whereIn('coach_id', $coachIds)
@@ -69,7 +81,10 @@ final class MeetingAvailabilityService
                 $coachId = $availability->coach_id;
                 $booked = $bookedByCoach[$coachId] ?? [];
 
-                if (! in_array($slotKey, $booked, true)) {
+                $googleBusy = $busyByCoach[$coachId] ?? [];
+
+                if (! in_array($slotKey, $booked, true)
+                    && ! self::overlapsBusy($googleBusy, $slot, $slot->copy()->addHour())) {
                     $slotCounts[$slotKey] = ($slotCounts[$slotKey] ?? 0) + 1;
                 }
 
@@ -94,11 +109,13 @@ final class MeetingAvailabilityService
      * 指定 scheduled_at が certification 担当コーチ集合の有効枠内かを検証する。
      * 枠外なら MeetingOutOfAvailabilityException を throw する。
      *
+     * @param array<string, list<array{start: Carbon, end: Carbon}>>|null $busyByCoach slotsForCertification() と同じ
+     *
      * @throws MeetingOutOfAvailabilityException
      */
-    public function validateSlot(Certification $certification, Carbon $scheduledAt): void
+    public function validateSlot(Certification $certification, Carbon $scheduledAt, ?array $busyByCoach = null): void
     {
-        $slots = $this->slotsForCertification($certification, $scheduledAt->copy()->startOfDay());
+        $slots = $this->slotsForCertification($certification, $scheduledAt->copy()->startOfDay(), $busyByCoach);
 
         $matched = $slots->contains(
             fn (array $slot) => $slot['slot_start']->equalTo($scheduledAt) && $slot['available_coach_count'] > 0,
@@ -107,5 +124,36 @@ final class MeetingAvailabilityService
         if (! $matched) {
             throw new MeetingOutOfAvailabilityException;
         }
+    }
+
+    /**
+     * 担当コーチのうち連携済みのコーチについて、指定日 1 日分の Google の埋まりを取得する。
+     * 予約処理が DB トランザクションに入る前に呼び、結果を validateSlot() などへ渡す。
+     *
+     * @return array<string, list<array{start: Carbon, end: Carbon}>> coach_id → Google の埋まり
+     */
+    public function busyRangesForCertification(Certification $certification, Carbon $date): array
+    {
+        return $this->googleCalendar->busyRangesByCoach(
+            $certification->coaches()->get(),
+            $date->copy()->startOfDay(),
+            $date->copy()->endOfDay(),
+        );
+    }
+
+    /**
+     * [$start, $end) が埋まりの時間帯と 1 分でも重なるか(境界が接しているだけなら重ならない)。
+     *
+     * @param list<array{start: Carbon, end: Carbon}> $busyRanges
+     */
+    public static function overlapsBusy(array $busyRanges, Carbon $start, Carbon $end): bool
+    {
+        foreach ($busyRanges as $range) {
+            if ($range['start']->lessThan($end) && $range['end']->greaterThan($start)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

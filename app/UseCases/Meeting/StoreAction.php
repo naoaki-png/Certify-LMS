@@ -12,6 +12,7 @@ use App\Models\Enrollment;
 use App\Models\Meeting;
 use App\Models\User;
 use App\Services\CoachMeetingLoadService;
+use App\Services\GoogleCalendar\GoogleCalendarService;
 use App\Services\MeetingAvailabilityService;
 use App\Services\MeetingQuotaService;
 use App\Services\Notification\NotificationService;
@@ -28,6 +29,8 @@ use Illuminate\Support\Facades\DB;
  * → reserved で作成 → 面談回数を 1 回消費、までを行う。
  * 同時刻の取り合いは (coach_id, scheduled_at) の UNIQUE 違反として検知し、空きコーチ無しの例外に変換する。
  * 担当コーチへの通知は、トランザクションが確定した後に行う(通知に失敗しても予約は取り消さない)。
+ * Google カレンダーと連携済みのコーチは、Google の予定と重なる時刻を空きとみなさない。Google の予定は
+ * トランザクションの前に取得し、コーチのカレンダーへの予定の登録は確定した後に行う(失敗しても予約は取り消さない)。
  */
 final class StoreAction
 {
@@ -37,6 +40,7 @@ final class StoreAction
         private readonly MeetingQuotaService $quotaService,
         private readonly ConsumeQuotaAction $consumeAction,
         private readonly NotificationService $notifications,
+        private readonly GoogleCalendarService $googleCalendar,
     ) {}
 
     /**
@@ -51,14 +55,17 @@ final class StoreAction
         $topic = $validated['topic'] ?? null;
         $student = $enrollment->user;
 
-        $meeting = DB::transaction(function () use ($enrollment, $student, $scheduledAt, $topic) {
+        // Google との通信はトランザクションの外で済ませる(応答待ちの間、行ロックを持ち続けないため)
+        $busyByCoach = $this->availabilityService->busyRangesForCertification($enrollment->certification, $scheduledAt);
+
+        $meeting = DB::transaction(function () use ($enrollment, $student, $scheduledAt, $topic, $busyByCoach) {
             if ($this->quotaService->remaining($student) < 1) {
                 throw new InsufficientMeetingQuotaException;
             }
 
-            $this->availabilityService->validateSlot($enrollment->certification, $scheduledAt);
+            $this->availabilityService->validateSlot($enrollment->certification, $scheduledAt, $busyByCoach);
 
-            $candidates = $this->findAvailableCoaches($enrollment->certification, $scheduledAt);
+            $candidates = $this->findAvailableCoaches($enrollment->certification, $scheduledAt, $busyByCoach);
             if ($candidates->isEmpty()) {
                 throw new MeetingNoAvailableCoachException;
             }
@@ -86,7 +93,8 @@ final class StoreAction
             return $meeting->fresh();
         });
 
-        // 予約のトランザクションが確定した後に、担当コーチへ通知する。
+        // 予約のトランザクションが確定した後に、コーチの Google カレンダーへ登録し、担当コーチへ通知する。
+        $this->googleCalendar->registerMeeting($meeting);
         $this->notifications->meetingReserved($meeting);
 
         return $meeting;
@@ -94,11 +102,13 @@ final class StoreAction
 
     /**
      * 担当コーチ集合のうち、(1) 当該時刻に有効な availability 枠があり、
-     * (2) 当該時刻に Meeting を持たない(キャンセル済みも含む)コーチ集合を返す。
+     * (2) 当該時刻に Meeting を持たない(キャンセル済みも含む)、(3) Google の予定と重ならないコーチ集合を返す。
+     *
+     * @param array<string, list<array{start: Carbon, end: Carbon}>> $busyByCoach coach_id → Google の埋まり
      *
      * @return Collection<int, User>
      */
-    private function findAvailableCoaches(Certification $certification, Carbon $scheduledAt): Collection
+    private function findAvailableCoaches(Certification $certification, Carbon $scheduledAt, array $busyByCoach): Collection
     {
         $time = $scheduledAt->format('H:i:s');
 
@@ -112,6 +122,12 @@ final class StoreAction
             ->whereDoesntHave('meetingsAsCoach', function ($q) use ($scheduledAt) {
                 $q->where('scheduled_at', $scheduledAt);
             })
-            ->get();
+            ->get()
+            ->reject(fn (User $coach) => MeetingAvailabilityService::overlapsBusy(
+                $busyByCoach[$coach->id] ?? [],
+                $scheduledAt,
+                $scheduledAt->copy()->addHour(),
+            ))
+            ->values();
     }
 }

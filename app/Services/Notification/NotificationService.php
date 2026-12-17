@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Notifications\AdminAnnouncement;
 use App\Notifications\BusinessNotification;
 use App\Notifications\ChatMessageReceived;
+use App\Notifications\GoogleCalendarReconnectRequired;
 use App\Notifications\MeetingCanceled;
 use App\Notifications\MeetingReminder;
 use App\Notifications\MeetingReserved;
@@ -85,6 +86,19 @@ class NotificationService
             collect([$meeting->student, $meeting->coach])
                 ->filter(fn (?User $user) => $user !== null && $this->isDeliverable($user))
                 ->reject(fn (User $user) => $notification->alreadyDelivered($user)),
+        );
+    }
+
+    /**
+     * Google カレンダーの連携が切れたコーチに、再連携を促す。操作した人がいない配信(通信中に検知)。
+     *
+     * @return int キューに積んだ件数
+     */
+    public function googleCalendarReconnectRequired(User $coach): int
+    {
+        return $this->dispatchEach(
+            new GoogleCalendarReconnectRequired,
+            collect([$coach])->filter(fn (User $user) => $this->isDeliverable($user)),
         );
     }
 

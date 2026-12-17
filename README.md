@@ -145,6 +145,35 @@ sail artisan queue:forget <ID>          # 再投入せずに 1 件削除
 
 再投入したジョブも、worker が起動していないと処理されません。
 
+## Google カレンダー連携(面談予約)
+
+コーチは面談設定タブから自分の Google アカウントを連携できます。連携すると、Google カレンダーに予定がある時刻は予約画面の空き枠から外れ、面談の予約・キャンセルに合わせてコーチのカレンダーへ予定が登録・削除されます。
+
+### 開発環境(既定): Fake で動かす
+
+`.env` が `GOOGLE_CALENDAR_FAKE=true` のとき、Google には接続しません。
+
+- 「Googleカレンダーと連携する」を押すと、同意画面を飛ばしてそのまま連携済みになります
+- 連携済みのコーチは、毎日 19:00〜20:00 が Google の予定で埋まっている扱いになります
+- 初期データでは、コーチ太郎(`coach@certify-lms.test`)が連携済み、コーチ花子(`coach2@certify-lms.test`)が未連携です
+
+### 本物の Google に接続する
+
+1. Google Cloud Console でプロジェクトを作り、Google Calendar API を有効にする
+2. OAuth 同意画面を設定し、スコープ `https://www.googleapis.com/auth/calendar.events` を追加する(テストユーザーに自分のアカウントを登録)
+3. 認証情報で「OAuth クライアント ID(ウェブアプリケーション)」を作り、承認済みのリダイレクト URI に `http://localhost:8000/settings/google-calendar/callback` を登録する
+4. `.env` に `GOOGLE_CALENDAR_CLIENT_ID` / `GOOGLE_CALENDAR_CLIENT_SECRET` を設定し、`GOOGLE_CALENDAR_FAKE=false` にする(`sail artisan config:clear`)
+
+### 通信に失敗したときの動き
+
+- Google との通信に失敗しても、空き枠の表示・予約・キャンセルは止まりません。そのコーチは未連携と同じ空き判定になり、失敗は `storage/logs/laravel.log` に残ります
+- アクセストークンの期限切れは、更新してから 1 回だけ再試行します。それ以外の失敗は再試行しません(タイムアウトは `GOOGLE_CALENDAR_TIMEOUT` 秒)
+- トークンの更新を Google が拒否した(連携の取り消しなど)ときは、連携情報を削除してコーチに再連携を促す通知を送ります
+
+### 本番運用での注意
+
+連携情報(`google_credentials` のアクセストークン・リフレッシュトークン)は、**暗号化せずに保存しています**。本番で運用する場合は、Eloquent の `encrypted` cast などで暗号化して保存してください(`APP_KEY` の管理とローテーションの手順もあわせて決めてください)。
+
 ## テスト
 
 ```bash
@@ -177,6 +206,7 @@ sail bin pint --test     # 整形漏れの確認（CI 相当のチェック）
 `.env.example` をコピーするだけで、すべての機能がローカルで動作します（メールは Mailpit に配信されます）。
 
 - `QUEUE_CONNECTION` — 既定は `database`。通知・メールは worker が送ります（[キュー](#キュー通知メールの非同期送信)）。`sync` にすると、操作したその場で送ります（worker は不要）
+- `GOOGLE_CALENDAR_*` — Google カレンダー連携に使用します。既定の `GOOGLE_CALENDAR_FAKE=true` では Google に接続しません([Google カレンダー連携](#google-カレンダー連携面談予約))
 - `PUSHER_*` — チャットのリアルタイム配信に使用します。有効にする場合は Pusher のキーを取得して設定し、`BROADCAST_DRIVER=pusher` に変更してください。未設定（既定の `BROADCAST_DRIVER=log`）でもメッセージの送受信自体は動作し、相手画面へのリアルタイム反映のみ行われません
 
 新しい環境変数やセットアップ手順を追加した場合は、`.env.example` と本 README に追記し、チームの誰でも環境を再現できる状態を保ってください。
