@@ -27,6 +27,15 @@ return [
         'token' => env('POSTMARK_TOKEN'),
     ],
 
+    // S-A-01 Google カレンダー連携。fake=true なら Google に接続しない(開発環境・テスト)
+    'google_calendar' => [
+        'client_id' => env('GOOGLE_CALENDAR_CLIENT_ID'),
+        'client_secret' => env('GOOGLE_CALENDAR_CLIENT_SECRET'),
+        'redirect' => env('GOOGLE_CALENDAR_REDIRECT_URI', rtrim((string) env('APP_URL', 'http://localhost'), '/').'/settings/google-calendar/callback'),
+        'timeout' => (float) env('GOOGLE_CALENDAR_TIMEOUT', 5),
+        'fake' => (bool) env('GOOGLE_CALENDAR_FAKE', false),
+    ],
+
     'ses' => [
         'key' => env('AWS_ACCESS_KEY_ID'),
         'secret' => env('AWS_SECRET_ACCESS_KEY'),
