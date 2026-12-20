@@ -19,6 +19,14 @@ class MeetingAvailabilityServiceTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // 各テストが見る 2026-06-01 の枠が、過ぎた枠として外れないようにする
+        Carbon::setTestNow('2026-05-25 09:00:00');
+    }
+
     private function attachCoach(Certification $certification, User $coach): void
     {
         $certification->coaches()->attach($coach->id, [
