@@ -29,6 +29,10 @@ class PasswordController extends Controller
             throw $e->redirectTo($passwordTab);
         }
 
+        // Sanctum の Cookie 認証は、セッションに控えたパスワードのハッシュが変わるとログアウトさせる。
+        // 変更した本人のこのセッションは続けられるよう、控えを新しくする(他の端末はログアウトになる)。
+        $request->session()->put('password_hash_web', $request->user()->getAuthPassword());
+
         return redirect($passwordTab)->with('success', 'パスワードを変更しました。');
     }
 }

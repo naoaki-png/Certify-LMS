@@ -174,6 +174,14 @@ sail artisan queue:forget <ID>          # 再投入せずに 1 件削除
 
 連携情報(`google_credentials` のアクセストークン・リフレッシュトークン)は、**暗号化せずに保存しています**。本番で運用する場合は、Eloquent の `encrypted` cast などで暗号化して保存してください(`APP_KEY` の管理とローテーションの手順もあわせて決めてください)。
 
+## 通知 API(Sanctum の Cookie 認証)
+
+ヘッダーのベルから開く通知ポップオーバーは、`/api/v1/notifications` の JSON API を使います。トークンは発行せず、画面のログインで使うセッション Cookie で認証します。
+
+- 認証: `SANCTUM_STATEFUL_DOMAINS` に載っているドメインの画面からのリクエストだけ、Cookie で認証します。載っていない画面からは 401 になります
+- CSRF 対策: 書き込み(POST)には、`XSRF-TOKEN` Cookie の値を `X-XSRF-TOKEN` ヘッダーに付けて送ります。Cookie が無いときは `GET /sanctum/csrf-cookie` で発行します。トークンが無い・違うときは 419 になります
+- 画面と API を別のオリジンに分ける場合は、`SANCTUM_STATEFUL_DOMAINS` と `CORS_ALLOWED_ORIGINS` に画面側のドメインを追加し、`SESSION_DOMAIN` を両方で共有できる親ドメインにします
+
 ## テスト
 
 ```bash
@@ -207,6 +215,7 @@ sail bin pint --test     # 整形漏れの確認（CI 相当のチェック）
 
 - `QUEUE_CONNECTION` — 既定は `database`。通知・メールは worker が送ります（[キュー](#キュー通知メールの非同期送信)）。`sync` にすると、操作したその場で送ります（worker は不要）
 - `GOOGLE_CALENDAR_*` — Google カレンダー連携に使用します。既定の `GOOGLE_CALENDAR_FAKE=true` では Google に接続しません([Google カレンダー連携](#google-カレンダー連携面談予約))
+- `SANCTUM_STATEFUL_DOMAINS` — Cookie 認証で API を使える画面のドメイン。アプリの URL やポートを変えたら、合わせて変更します([通知 API](#通知-apisanctum-の-cookie-認証))
 - `PUSHER_*` — チャットのリアルタイム配信に使用します。有効にする場合は Pusher のキーを取得して設定し、`BROADCAST_DRIVER=pusher` に変更してください。未設定（既定の `BROADCAST_DRIVER=log`）でもメッセージの送受信自体は動作し、相手画面へのリアルタイム反映のみ行われません
 
 新しい環境変数やセットアップ手順を追加した場合は、`.env.example` と本 README に追記し、チームの誰でも環境を再現できる状態を保ってください。

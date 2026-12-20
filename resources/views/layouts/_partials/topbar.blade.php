@@ -43,8 +43,8 @@
 
     <div class="flex-1"></div>
 
-    {{-- 通知ベル + 通知ポップオーバー(ベル横アンカー) --}}
-    @if (Route::has('notifications.index'))
+    {{-- 通知ベル + 通知ポップオーバー(ベル横アンカー)。管理者は通知の受信対象外なので出さない --}}
+    @if (Route::has('notifications.index') && $user?->role !== \App\Enums\UserRole::Admin)
         <div class="relative" data-notification-popover-root>
             <button
                 type="button"
