@@ -19,6 +19,7 @@ use Illuminate\Support\Collection;
  * 既存予約済時刻 を除外して各スロットの「予約可能なコーチ数」を返す。受講生にコーチ個別は提示せず、
  * 予約確定時にコーチを自動割当する。
  * Google カレンダーと連携済みのコーチは、Google の予定と 1 分でも重なるスロットも除外する(S-A-01)。
+ * すでに開始時刻を過ぎたスロットも除外する。
  */
 final class MeetingAvailabilityService
 {
@@ -71,6 +72,7 @@ final class MeetingAvailabilityService
 
         /** @var array<string, int> $slotCounts スロット開始時刻(H:i) → available coach 数 */
         $slotCounts = [];
+        $now = now();
 
         foreach ($availabilities as $availability) {
             $slot = Carbon::parse($date->format('Y-m-d').' '.$availability->start_time);
@@ -83,7 +85,9 @@ final class MeetingAvailabilityService
 
                 $googleBusy = $busyByCoach[$coachId] ?? [];
 
-                if (! in_array($slotKey, $booked, true)
+                // 予約時の入力チェック(after:now)と同じく、ちょうど今始まる枠も選べない
+                if ($slot->greaterThan($now)
+                    && ! in_array($slotKey, $booked, true)
                     && ! self::overlapsBusy($googleBusy, $slot, $slot->copy()->addHour())) {
                     $slotCounts[$slotKey] = ($slotCounts[$slotKey] ?? 0) + 1;
                 }

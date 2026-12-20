@@ -135,6 +135,7 @@
                         <div class="text-[11px] text-primary-700 mt-0.5">担当コーチは自動で割り当てられます</div>
                     </div>
                 </div>
+                <x-form.error name="scheduled_at" class="mt-1.5" />
 
                 <div class="mt-4">
                     <label class="block text-xs font-semibold text-ink-800">面談で相談したいこと</label>
