@@ -37,6 +37,8 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
+        <env name="STRIPE_SECRET" value=""/>
+        <env name="STRIPE_WEBHOOK_SECRET" value="whsec_testing"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
     </php>
 </phpunit>

@@ -36,6 +36,12 @@ return [
         'fake' => (bool) env('GOOGLE_CALENDAR_FAKE', false),
     ],
 
+    // S-A-03 追加面談の購入。webhook_secret は Stripe からの通知の署名検証に使う
+    'stripe' => [
+        'secret' => env('STRIPE_SECRET'),
+        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
+    ],
+
     'ses' => [
         'key' => env('AWS_ACCESS_KEY_ID'),
         'secret' => env('AWS_SECRET_ACCESS_KEY'),

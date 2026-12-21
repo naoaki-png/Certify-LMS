@@ -11,6 +11,7 @@ use App\Providers\GoogleCalendarServiceProvider;
 use App\Providers\MockExamServiceProvider;
 use App\Providers\QuizAnsweringServiceProvider;
 use App\Providers\RouteServiceProvider;
+use App\Providers\StripeServiceProvider;
 use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\ServiceProvider;
 
@@ -183,6 +184,7 @@ return [
         MockExamServiceProvider::class,
         GoogleCalendarServiceProvider::class,
         RouteServiceProvider::class,
+        StripeServiceProvider::class,
     ])->toArray(),
 
     /*
