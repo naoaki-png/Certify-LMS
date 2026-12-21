@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Http\MeetingPack;
 
 use App\Models\MeetingPack;
+use App\Models\Payment;
 use App\Models\User;
 use App\Services\MeetingPackPurchaseChecker;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -15,7 +16,7 @@ class DestroyTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Payment モデルは未実装なので、購入履歴の有無は差し替え可能な判定クラスで切り替える。
+     * 購入履歴の有無を、差し替え可能な判定クラスで切り替える。
      */
     private function fakePurchases(bool $has): void
     {
@@ -96,7 +97,29 @@ class DestroyTest extends TestCase
         $this->actingAs($admin)->deleteJson(route('admin.meeting-packs.destroy', $pack))->assertStatus(409);
     }
 
-    public function test_checker_returns_false_while_payment_model_does_not_exist(): void
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function paymentStatuses(): array
+    {
+        return ['pending' => ['pending'], 'succeeded' => ['succeeded'], 'failed' => ['failed']];
+    }
+
+    /**
+     * @dataProvider paymentStatuses
+     */
+    public function test_cannot_delete_pack_with_real_payment(string $status): void
+    {
+        $admin = User::factory()->admin()->create();
+        $pack = MeetingPack::factory()->archived()->create();
+        Payment::factory()->forPack($pack)->{$status}()->create();
+
+        $this->actingAs($admin)->deleteJson(route('admin.meeting-packs.destroy', $pack))->assertStatus(409);
+
+        $this->assertModelExists($pack);
+    }
+
+    public function test_checker_returns_false_without_payments(): void
     {
         $pack = MeetingPack::factory()->create();
 

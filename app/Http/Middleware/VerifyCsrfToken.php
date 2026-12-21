@@ -14,6 +14,7 @@ class VerifyCsrfToken extends Middleware
      * @var array<int, string>
      */
     protected $except = [
-        //
+        // Stripe は CSRF トークンを持てない。代わりに署名で確かめる
+        'webhooks/stripe',
     ];
 }
