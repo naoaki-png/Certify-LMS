@@ -258,7 +258,18 @@ stripe events resend <evt_ で始まる ID>
 ```bash
 sail artisan test                  # 全テスト実行
 sail artisan test --filter=Xxx    # クラス名・メソッド名で絞り込み
+sail artisan test --group=external          # 外部 API 連携（Google カレンダー / Gemini / Stripe）のテストだけ
+sail artisan test --exclude-group=external  # 外部 API 連携のテストを除く
 ```
+
+テストは外部 API に接続しないため、API キーは不要です。モックしていない外部通信が起きると、そのテストは失敗します（`tests/Support/BlocksExternalRequests.php`）。
+外部 API を使うテストを追加するときは、次の方法でモックし、クラスに `#[Group('external')]` を付けてください。
+
+| 連携 | モックの方法 |
+|---|---|
+| Google カレンダー | 通信そのものは、SDK に渡す HTTP クライアントを差し替える。使う側は `GoogleCalendarClientContract` を差し替える |
+| Gemini | 通信そのものは `Http::fake()`。使う側は `GeminiClientContract` を差し替える |
+| Stripe | 通知の受信は、`SignsStripeWebhooks` で署名を付けて送る。決済画面の作成は `StripeCheckoutClientContract` を差し替える |
 
 ## コード整形
 

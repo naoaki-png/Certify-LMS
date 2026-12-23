@@ -11,17 +11,22 @@ use App\Services\GoogleCalendar\GoogleCalendarClient;
 use App\Services\GoogleCalendar\GoogleCalendarEvent;
 use Carbon\Carbon;
 use GuzzleHttp\Client as HttpClient;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Psr\Http\Message\RequestInterface;
 use Tests\TestCase;
 
 /**
  * 本物の Google クライアント(S-A-01)。HTTP の応答を差し替えて、Google には接続しない。
  */
+#[Group('external')]
 class GoogleCalendarClientTest extends TestCase
 {
     use RefreshDatabase;
@@ -171,6 +176,137 @@ class GoogleCalendarClientTest extends TestCase
         $this->assertCount(1, $this->history);
     }
 
+    public function test_connection_error_is_not_retried(): void
+    {
+        $credential = GoogleCredential::factory()->create();
+        $this->mock->append(new ConnectException('timed out', new Request('GET', 'https://www.googleapis.com')));
+
+        $this->assertCalendarFails($credential);
+
+        $this->assertCount(1, $this->history);
+    }
+
+    public function test_gives_up_when_request_is_unauthorized_again_after_refresh(): void
+    {
+        $credential = GoogleCredential::factory()->create();
+        $unauthorized = ['error' => ['code' => 401, 'message' => 'Invalid Credentials']];
+        $this->mock->append(
+            $this->jsonResponse(401, $unauthorized),
+            $this->jsonResponse(200, ['access_token' => 'new-access', 'expires_in' => 3599]),
+            $this->jsonResponse(401, $unauthorized),
+        );
+
+        $this->assertCalendarFails($credential);
+
+        $this->assertCount(3, $this->history);
+    }
+
+    public function test_connection_error_during_refresh_keeps_stored_token(): void
+    {
+        $credential = GoogleCredential::factory()->expired()->create(['access_token' => 'old-access']);
+        $this->mock->append(new ConnectException('timed out', new Request('POST', 'https://oauth2.googleapis.com/token')));
+
+        $this->assertCalendarFails($credential);
+
+        $this->assertSame('old-access', $credential->fresh()->access_token);
+    }
+
+    /**
+     * 通信の途中で切れないよう、残り 1 分になったら先に更新する。
+     */
+    #[DataProvider('remainingSeconds')]
+    public function test_token_is_refreshed_from_one_minute_before_expiry(int $remaining, bool $refreshes): void
+    {
+        $this->freezeSecond();
+        $credential = GoogleCredential::factory()->create(['expires_at' => now()->addSeconds($remaining)]);
+        if ($refreshes) {
+            $this->mock->append($this->jsonResponse(200, ['access_token' => 'new-access', 'expires_in' => 3599]));
+        }
+        $this->mock->append($this->jsonResponse(200, ['items' => []]));
+
+        $this->client->busyRanges($credential, Carbon::parse('2026-06-01'), Carbon::parse('2026-06-01 23:59'));
+
+        $this->assertCount($refreshes ? 2 : 1, $this->history);
+    }
+
+    /**
+     * @return array<string, array{int, bool}>
+     */
+    public static function remainingSeconds(): array
+    {
+        return ['残り 61 秒' => [61, false], '残り 60 秒' => [60, true], '期限ちょうど' => [0, true]];
+    }
+
+    public function test_exchange_code_returns_tokens_and_calendar_id(): void
+    {
+        $this->freezeSecond();
+        $this->mock->append(
+            $this->jsonResponse(200, ['access_token' => 'access-1', 'refresh_token' => 'refresh-1', 'expires_in' => 3599]),
+            $this->jsonResponse(200, ['summary' => 'coach@example.com', 'items' => []]),
+        );
+
+        $token = $this->client->exchangeCode('code-1');
+
+        $this->assertSame(['access-1', 'refresh-1', 'coach@example.com'], [$token->accessToken, $token->refreshToken, $token->calendarId]);
+        $this->assertTrue($token->expiresAt->equalTo(now()->addSeconds(3599)));
+        parse_str((string) $this->history[0]['request']->getBody(), $body);
+        $this->assertSame(['authorization_code', 'code-1'], [$body['grant_type'], $body['code']]);
+        $this->assertSame('Bearer access-1', $this->history[1]['request']->getHeaderLine('Authorization'));
+    }
+
+    /**
+     * @param list<array{int, array<string, mixed>}> $responses
+     */
+    #[DataProvider('failedExchanges')]
+    public function test_exchange_code_fails(array $responses): void
+    {
+        foreach ($responses as [$status, $body]) {
+            $this->mock->append($this->jsonResponse($status, $body));
+        }
+
+        $this->expectException(GoogleCalendarException::class);
+
+        $this->client->exchangeCode('code-1');
+    }
+
+    /**
+     * @return array<string, array{list<array{int, array<string, mixed>}>}>
+     */
+    public static function failedExchanges(): array
+    {
+        return [
+            '使用済み・期限切れのコード' => [[[400, ['error' => 'invalid_grant']]]],
+            'リフレッシュトークンが無い' => [[[200, ['access_token' => 'access-1', 'expires_in' => 3599]]]],
+            'カレンダー情報を取得できない' => [[
+                [200, ['access_token' => 'access-1', 'refresh_token' => 'refresh-1', 'expires_in' => 3599]],
+                [403, ['error' => ['code' => 403, 'message' => 'Forbidden']]],
+            ]],
+        ];
+    }
+
+    public function test_exchange_code_fails_on_connection_error(): void
+    {
+        $this->mock->append(new ConnectException('timed out', new Request('POST', 'https://oauth2.googleapis.com/token')));
+
+        $this->expectException(GoogleCalendarException::class);
+
+        $this->client->exchangeCode('code-1');
+    }
+
+    public function test_create_and_delete_event_failures_are_reported(): void
+    {
+        $credential = GoogleCredential::factory()->create();
+        $event = new GoogleCalendarEvent('面談', '話題', 'https://meet.example.com/x', Carbon::parse('2026-06-01 10:00'), Carbon::parse('2026-06-01 11:00'));
+
+        foreach ([
+            fn () => $this->client->createEvent($credential, $event),
+            fn () => $this->client->deleteEvent($credential, 'evt-1'),
+        ] as $operation) {
+            $this->mock->append($this->jsonResponse(500, ['error' => ['code' => 500, 'message' => 'Backend Error']]));
+            $this->assertGoogleFails($operation);
+        }
+    }
+
     public function test_create_event_sends_meeting_details_and_returns_event_id(): void
     {
         $credential = GoogleCredential::factory()->create();
@@ -214,6 +350,27 @@ class GoogleCalendarClientTest extends TestCase
     public static function goneStatuses(): array
     {
         return ['404' => [404], '410' => [410]];
+    }
+
+    private function assertCalendarFails(GoogleCredential $credential): void
+    {
+        $this->assertGoogleFails(fn () => $this->client->busyRanges($credential, Carbon::parse('2026-06-01'), Carbon::parse('2026-06-01 23:59')));
+    }
+
+    /**
+     * 失敗するが、コーチの再連携が必要な失敗ではないこと。
+     */
+    private function assertGoogleFails(callable $operation): void
+    {
+        try {
+            $operation();
+        } catch (GoogleCalendarException $e) {
+            $this->assertNotInstanceOf(GoogleCalendarReauthorizationRequiredException::class, $e);
+
+            return;
+        }
+
+        $this->fail('GoogleCalendarException が発生しませんでした。');
     }
 
     /**

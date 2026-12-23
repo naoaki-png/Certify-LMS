@@ -11,11 +11,14 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
 /**
  * 本物の Gemini クライアント(S-A-02)。HTTP の応答を差し替えて、Gemini には接続しない。
  */
+#[Group('external')]
 class GeminiClientTest extends TestCase
 {
     private const MESSAGES = [
@@ -28,7 +31,6 @@ class GeminiClientTest extends TestCase
     {
         parent::setUp();
 
-        Http::preventStrayRequests();
         Sleep::fake();
     }
 
@@ -85,23 +87,27 @@ class GeminiClientTest extends TestCase
         Http::assertSentCount(3);
     }
 
-    /**
-     * @dataProvider clientErrors
-     */
-    public function test_does_not_retry_client_error(int $status): void
+    #[DataProvider('attemptsByStatus')]
+    public function test_retries_only_server_errors(int $status, int $attempts): void
     {
         Http::fake(['*' => Http::response([], $status)]);
 
         $this->assertSame($status, $this->catchFailure()->upstreamStatus);
-        Http::assertSentCount(1);
+        Http::assertSentCount($attempts);
     }
 
     /**
-     * @return array<string, array{int}>
+     * @return array<string, array{int, int}>
      */
-    public static function clientErrors(): array
+    public static function attemptsByStatus(): array
     {
-        return ['429 混雑' => [429], '400 不正なリクエスト' => [400]];
+        return [
+            '400 不正なリクエスト' => [400, 1],
+            '429 混雑' => [429, 1],
+            '499(4xx の上端)' => [499, 1],
+            '500(5xx の下端)' => [500, 3],
+            '599(5xx の上端)' => [599, 3],
+        ];
     }
 
     public function test_does_not_retry_timeout(): void
@@ -119,9 +125,15 @@ class GeminiClientTest extends TestCase
 
     public function test_empty_answer_is_failure(): void
     {
-        Http::fake(['*' => Http::response(['promptFeedback' => ['blockReason' => 'SAFETY']])]);
+        Http::fakeSequence()
+            ->push(['promptFeedback' => ['blockReason' => 'SAFETY']])
+            ->push($this->success(" \n"))
+            ->push([]);
 
         $this->assertStringContainsString('SAFETY', $this->catchFailure()->getMessage());
+        $this->assertStringContainsString('STOP', $this->catchFailure()->getMessage());
+        $this->assertStringContainsString('不明', $this->catchFailure()->getMessage());
+        Http::assertSentCount(3);
     }
 
     public function test_does_not_send_without_api_key(): void

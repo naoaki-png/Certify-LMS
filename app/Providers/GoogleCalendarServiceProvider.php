@@ -7,6 +7,8 @@ namespace App\Providers;
 use App\Services\Contracts\GoogleCalendarClientContract;
 use App\Services\GoogleCalendar\FakeGoogleCalendarClient;
 use App\Services\GoogleCalendar\GoogleCalendarClient;
+use GuzzleHttp\Client as HttpClient;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 
 /**
@@ -18,8 +20,18 @@ use Illuminate\Support\ServiceProvider;
  */
 final class GoogleCalendarServiceProvider extends ServiceProvider
 {
+    /** google/apiclient に渡す HTTP クライアント。テストではここを差し替えて、実際の通信を止める */
+    public const HTTP_CLIENT = 'google-calendar.http';
+
     public function register(): void
     {
+        // http_errors=false: トークンの取得失敗を例外ではなく error 付きの応答として受け取る(google/apiclient の既定と同じ)
+        $this->app->bind(self::HTTP_CLIENT, fn () => new HttpClient([
+            'http_errors' => false,
+            'timeout' => config('services.google_calendar.timeout'),
+            'connect_timeout' => config('services.google_calendar.timeout'),
+        ]));
+
         if (config('services.google_calendar.fake')) {
             $this->app->singleton(GoogleCalendarClientContract::class, fn () => new FakeGoogleCalendarClient);
 
@@ -28,7 +40,10 @@ final class GoogleCalendarServiceProvider extends ServiceProvider
 
         $this->app->singleton(
             GoogleCalendarClientContract::class,
-            fn () => new GoogleCalendarClient(config('services.google_calendar')),
+            fn (Application $app) => new GoogleCalendarClient(
+                config('services.google_calendar'),
+                $app->make(self::HTTP_CLIENT),
+            ),
         );
     }
 }

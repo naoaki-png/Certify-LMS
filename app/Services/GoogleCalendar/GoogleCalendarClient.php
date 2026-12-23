@@ -13,7 +13,6 @@ use Google\Client;
 use Google\Service\Calendar;
 use Google\Service\Calendar\Event;
 use Google\Service\Exception as GoogleServiceException;
-use GuzzleHttp\Client as HttpClient;
 use GuzzleHttp\ClientInterface;
 use Throwable;
 
@@ -29,22 +28,14 @@ final class GoogleCalendarClient implements GoogleCalendarClientContract
 {
     private const CALENDAR = 'primary';
 
-    private readonly ClientInterface $http;
-
     /**
      * @param array{client_id: ?string, client_secret: ?string, redirect: ?string, timeout: int|float} $config
+     * @param ClientInterface $http google/apiclient が使う HTTP クライアント(http_errors=false にしておく)
      */
     public function __construct(
         private readonly array $config,
-        ?ClientInterface $http = null,
-    ) {
-        // http_errors=false: トークンの取得失敗を例外ではなく error 付きの応答として受け取る(google/apiclient の既定と同じ)
-        $this->http = $http ?? new HttpClient([
-            'http_errors' => false,
-            'timeout' => $config['timeout'],
-            'connect_timeout' => $config['timeout'],
-        ]);
-    }
+        private readonly ClientInterface $http,
+    ) {}
 
     public function authorizationUrl(string $state): string
     {

@@ -17,6 +17,7 @@ use App\Services\Contracts\GeminiClientContract;
 use App\Services\Gemini\GeminiReply;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
 use Tests\TestCase;
 use Throwable;
@@ -24,6 +25,7 @@ use Throwable;
 /**
  * 質問の送信: AI に渡す内容・失敗時の動き・1 日の上限・タイトルの自動生成。
  */
+#[Group('external')]
 class MessageTest extends TestCase
 {
     use RefreshDatabase;

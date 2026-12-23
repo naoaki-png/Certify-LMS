@@ -11,11 +11,13 @@ use App\Services\Contracts\GoogleCalendarClientContract;
 use App\Services\GoogleCalendar\FakeGoogleCalendarClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
 /**
  * コーチの Google カレンダー連携・解除の画面フロー(S-A-01)。Google には Fake を使う。
  */
+#[Group('external')]
 class GoogleCalendarControllerTest extends TestCase
 {
     use RefreshDatabase;

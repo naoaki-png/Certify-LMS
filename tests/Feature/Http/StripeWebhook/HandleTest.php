@@ -14,13 +14,16 @@ use App\UseCases\MeetingQuota\PurchaseQuotaAction;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use Tests\Support\SignsStripeWebhooks;
 use Tests\TestCase;
 
+#[Group('external')]
 class HandleTest extends TestCase
 {
     use RefreshDatabase;
-
-    private const SECRET = 'whsec_testing';
+    use SignsStripeWebhooks;
 
     private function payload(string $type, string $sessionId, string $paymentStatus = 'paid'): string
     {
@@ -37,13 +40,6 @@ class HandleTest extends TestCase
         ]);
     }
 
-    private function sign(string $payload, string $secret = self::SECRET, ?int $timestamp = null): string
-    {
-        $timestamp ??= time();
-
-        return "t={$timestamp},v1=".hash_hmac('sha256', "{$timestamp}.{$payload}", $secret);
-    }
-
     private function send(string $payload, ?string $signature): TestResponse
     {
         $headers = ['CONTENT_TYPE' => 'application/json'];
@@ -58,7 +54,7 @@ class HandleTest extends TestCase
     {
         $payload = $this->payload($type, $sessionId, $paymentStatus);
 
-        return $this->send($payload, $this->sign($payload));
+        return $this->send($payload, $this->stripeSignature($payload));
     }
 
     private function pendingPayment(int $quantity = 5): Payment
@@ -196,16 +192,44 @@ class HandleTest extends TestCase
 
         $this->send($payload, null)->assertStatus(400);
         $this->send($payload, 'broken')->assertStatus(400);
-        $this->send($payload, $this->sign($payload, 'whsec_wrong'))->assertStatus(400);
+        $this->send($payload, $this->stripeSignature($payload, 'whsec_wrong'))->assertStatus(400);
         // 署名のあとで本文を書き換えた場合
-        $this->send(str_replace('pi_test_1', 'pi_test_2', $payload), $this->sign($payload))->assertStatus(400);
+        $this->send(str_replace('pi_test_1', 'pi_test_2', $payload), $this->stripeSignature($payload))->assertStatus(400);
         // 古い通知の使い回し
-        $this->send($payload, $this->sign($payload, timestamp: time() - 3600))->assertStatus(400);
+        $this->send($payload, $this->stripeSignature($payload, timestamp: time() - 3600))->assertStatus(400);
         // 署名は正しいが、本文が JSON でない場合
-        $this->send('not json', $this->sign('not json'))->assertStatus(400);
+        $this->send('not json', $this->stripeSignature('not json'))->assertStatus(400);
 
         $this->assertSame(PaymentStatus::Pending, $payment->fresh()->status);
         $this->assertDatabaseCount('meeting_quota_transactions', 0);
+    }
+
+    /**
+     * Stripe の SDK は、送った時刻と今の差が 300 秒までなら受け付ける。SDK は時刻を固定できないため、数秒の余裕を取る。
+     */
+    #[DataProvider('signatureAges')]
+    public function test_signature_timestamp_tolerance(int $offset, int $status, int $added): void
+    {
+        $payment = $this->pendingPayment(5);
+        $before = $this->remaining($payment);
+        $payload = $this->payload('checkout.session.completed', $payment->stripe_checkout_session_id);
+
+        $this->send($payload, $this->stripeSignature($payload, timestamp: time() + $offset))->assertStatus($status);
+
+        $this->assertSame($before + $added, $this->remaining($payment));
+    }
+
+    /**
+     * @return array<string, array{int, int, int}>
+     */
+    public static function signatureAges(): array
+    {
+        return [
+            '300 秒より少し新しい' => [-290, 200, 5],
+            '300 秒より少し古い' => [-310, 400, 0],
+            '未来の時刻で 300 秒以内' => [290, 200, 5],
+            '未来の時刻で 300 秒を超える' => [310, 400, 0],
+        ];
     }
 
     public function test_missing_webhook_secret_never_accepts_events(): void
@@ -214,7 +238,7 @@ class HandleTest extends TestCase
         $payment = $this->pendingPayment();
         $payload = $this->payload('checkout.session.completed', $payment->stripe_checkout_session_id);
 
-        $this->send($payload, $this->sign($payload, ''))->assertStatus(500);
+        $this->send($payload, $this->stripeSignature($payload, ''))->assertStatus(500);
 
         $this->assertSame(PaymentStatus::Pending, $payment->fresh()->status);
     }
