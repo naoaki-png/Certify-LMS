@@ -28,10 +28,12 @@
         </report>
     </coverage>
     <php>
+        <env name="AI_CHAT_ENABLED" value="true"/>
         <env name="APP_ENV" value="testing"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="CACHE_DRIVER" value="array"/>
         <env name="DB_DATABASE" value="testing"/>
+        <env name="GEMINI_API_KEY" value=""/>
         <env name="GOOGLE_CALENDAR_FAKE" value="true"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
