@@ -145,6 +145,14 @@ sail artisan queue:forget <ID>          # 再投入せずに 1 件削除
 
 再投入したジョブも、worker が起動していないと処理されません。
 
+## 定期実行
+
+面談リマインダーなど、決まった時刻に動く処理は、次のコマンドを起動している間だけ自動で動きます。
+
+```bash
+sail artisan schedule:work
+```
+
 ## Google カレンダー連携(面談予約)
 
 コーチは面談設定タブから自分の Google アカウントを連携できます。連携すると、Google カレンダーに予定がある時刻は予約画面の空き枠から外れ、面談の予約・キャンセルに合わせてコーチのカレンダーへ予定が登録・削除されます。
@@ -296,6 +304,7 @@ sail bin pint --test     # 整形漏れの確認（CI 相当のチェック）
 `.env.example` をコピーするだけで、追加面談の購入（Stripe のキーが必要）と AI 相談（Gemini のキーが必要）を除くすべての機能がローカルで動作します（メールは Mailpit に配信されます）。
 
 - `QUEUE_CONNECTION` — 既定は `database`。通知・メールは worker が送ります（[キュー](#キュー通知メールの非同期送信)）。`sync` にすると、操作したその場で送ります（worker は不要）
+- `DASHBOARD_ADMIN_CACHE_TTL_SECONDS` — 管理者ダッシュボードの集計を保存しておく秒数（既定は 300）
 - `GOOGLE_CALENDAR_*` — Google カレンダー連携に使用します。既定の `GOOGLE_CALENDAR_FAKE=true` では Google に接続しません([Google カレンダー連携](#google-カレンダー連携面談予約))
 - `STRIPE_SECRET` / `STRIPE_WEBHOOK_SECRET` — 追加面談の購入に使用します。未設定では決済画面へ進めません([Stripe 連携](#stripe-連携追加面談の購入))
 - `AI_CHAT_*` / `GEMINI_*` — AI 相談に使用します。`GEMINI_API_KEY` が未設定では回答を受け取れません([AI 相談](#ai-相談gemini))
