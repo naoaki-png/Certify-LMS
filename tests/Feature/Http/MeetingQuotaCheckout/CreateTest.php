@@ -13,8 +13,10 @@ use App\Services\Contracts\StripeCheckoutClientContract;
 use App\Services\MeetingQuotaService;
 use App\Services\Stripe\CheckoutSession;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
+#[Group('external')]
 class CreateTest extends TestCase
 {
     use RefreshDatabase;

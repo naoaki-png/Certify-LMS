@@ -25,11 +25,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\Group;
 use Tests\TestCase;
 
 /**
  * 面談の空き枠・予約・キャンセルと Google カレンダー連携(S-A-01)。Google には Fake を使う。
  */
+#[Group('external')]
 class GoogleCalendarMeetingTest extends TestCase
 {
     use RefreshDatabase;
