@@ -7,6 +7,7 @@ use App\Providers\AuthServiceProvider;
 use App\Providers\BroadcastServiceProvider;
 use App\Providers\EventServiceProvider;
 use App\Providers\FortifyServiceProvider;
+use App\Providers\GeminiServiceProvider;
 use App\Providers\GoogleCalendarServiceProvider;
 use App\Providers\MockExamServiceProvider;
 use App\Providers\QuizAnsweringServiceProvider;
@@ -182,6 +183,7 @@ return [
         FortifyServiceProvider::class,
         QuizAnsweringServiceProvider::class,
         MockExamServiceProvider::class,
+        GeminiServiceProvider::class,
         GoogleCalendarServiceProvider::class,
         RouteServiceProvider::class,
         StripeServiceProvider::class,

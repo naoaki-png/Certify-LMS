@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\AiChatConversationController;
+use App\Http\Controllers\AiChatMessageController;
 use App\Http\Controllers\AnnouncementController;
 use App\Http\Controllers\Auth\OnboardingController;
 use App\Http\Controllers\BrowseController;
@@ -580,6 +582,20 @@ Route::middleware(['auth', 'role:student', 'active-learning'])->prefix('meeting-
     Route::post('checkout', [MeetingQuotaCheckoutController::class, 'create'])->name('checkout.create');
     Route::get('success', [MeetingQuotaCheckoutController::class, 'success'])->name('success');
 });
+
+// ============================================================
+// 受講生専用ルート — AI 相談(S-A-02)。機能 OFF ではルートを登録しない(URL は 404、サイドバーの項目も消える)
+// ============================================================
+if (config('ai-chat.enabled')) {
+    Route::middleware(['auth', 'role:student', 'active-learning'])->prefix('ai-chat')->name('ai-chat.')->group(function () {
+        Route::get('/', [AiChatConversationController::class, 'index'])->name('index');
+        Route::post('conversations', [AiChatConversationController::class, 'store'])->name('conversations.store');
+        Route::get('conversations/{conversation}', [AiChatConversationController::class, 'show'])->name('conversations.show');
+        Route::patch('conversations/{conversation}', [AiChatConversationController::class, 'update'])->name('conversations.update');
+        Route::delete('conversations/{conversation}', [AiChatConversationController::class, 'destroy'])->name('conversations.destroy');
+        Route::post('conversations/{conversation}/messages', [AiChatMessageController::class, 'store'])->name('conversations.messages.store');
+    });
+}
 
 // ============================================================
 // Stripe からの通知の受け取り口(認証なし。署名で確かめる)

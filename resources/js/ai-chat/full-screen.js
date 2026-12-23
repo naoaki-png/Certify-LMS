@@ -118,6 +118,8 @@ function initForm() {
         textarea.style.height = '';
         autoResize();
 
+        document.querySelector('[data-message-empty]')?.remove();
+
         // 送信直後に自分の発言を楽観表示 + AI「考え中」インジケータを出す(応答待ちの無反応を防ぐ)
         renderFullScreenMessage(list, {
             id: 'tmp-user-' + Date.now(),

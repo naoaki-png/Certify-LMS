@@ -290,6 +290,16 @@ class User extends Authenticatable
     }
 
     /**
+     * AI 相談の会話一覧。
+     *
+     * @return HasMany<AiChatConversation, $this>
+     */
+    public function aiChatConversations(): HasMany
+    {
+        return $this->hasMany(AiChatConversation::class);
+    }
+
+    /**
      * アイコン画像の public disk 上のパス。未設定、またはアプリが保存した画像でなければ null。
      */
     public function avatarStoragePath(): ?string
